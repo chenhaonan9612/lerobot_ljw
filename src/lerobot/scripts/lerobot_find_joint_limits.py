@@ -89,16 +89,21 @@ def find_joint_and_ee_bounds(cfg: FindJointLimitsConfig):
     robot.connect()
     print("Devices connected.")
 
-    # Initialize Kinematics
+    start_episode_t = time.perf_counter()
+    robot_type = getattr(robot.config, "robot_type", "so101")
+    if "so100" in robot_type or "so101" in robot_type:
+        # Note to be compatible with the rest of the codebase,
+        # we are using the new calibration method for so101 and so100
+        robot_type = "so_new_calibration"
     try:
-        kinematics = RobotKinematics(cfg.urdf_path, cfg.target_frame_name)
+        #kinematics = RobotKinematics(cfg.robot.urdf_path, cfg.robot.target_frame_name)
+        kinematics = RobotKinematics('/home/ubuntu/Downloads/embodient/SO-ARM100/Simulation/SO101/so101_new_calib.urdf', 'gripper_frame_link')
     except Exception as e:
         print(f"Error initializing kinematics: {e}")
         print("Ensure URDF path and target frame name are correct.")
         robot.disconnect()
         teleop.disconnect()
         return
-
     # Initialize variables
     max_pos = None
     min_pos = None
