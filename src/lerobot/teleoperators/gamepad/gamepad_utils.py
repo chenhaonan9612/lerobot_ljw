@@ -14,26 +14,61 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import sys
 import logging
+import numpy as np
 
 from ..utils import TeleopEvents
+
+try:
+    import pygame
+except ImportError:
+    pygame = None
 
 
 class InputController:
     """Base class for input controllers that generate motion deltas."""
 
-    def __init__(self, x_step_size=1.0, y_step_size=1.0, z_step_size=1.0):
+    def __init__(
+        self, 
+        x_step_size=None, 
+        y_step_size=None, 
+        z_step_size=None,
+        joint_delta_step=None,
+        translation_delta_step=None,
+        rotation_delta_step=None,
+        gripper_delta_step=None,
+    ):
         """
         Initialize the controller.
 
+        Supports two modes:
+        1. Legacy mode (for GamepadController):
+           - x_step_size, y_step_size, z_step_size
+        2. Piper mode (for PiperGamepadController):
+           - joint_delta_step, translation_delta_step, rotation_delta_step, gripper_delta_step
+
         Args:
-            x_step_size: Base movement step size in meters
-            y_step_size: Base movement step size in meters
-            z_step_size: Base movement step size in meters
+            x_step_size: Base movement step size in meters (legacy mode)
+            y_step_size: Base movement step size in meters (legacy mode)
+            z_step_size: Base movement step size in meters (legacy mode)
+            joint_delta_step: Joint angle delta step size in radians (Piper mode)
+            translation_delta_step: Translation delta step size in meters (Piper mode)
+            rotation_delta_step: Rotation delta step size in radians (Piper mode)
+            gripper_delta_step: Gripper delta step size (Piper mode)
         """
-        self.x_step_size = x_step_size
-        self.y_step_size = y_step_size
-        self.z_step_size = z_step_size
+        # Legacy mode parameters
+        self.x_step_size = x_step_size if x_step_size is not None else 1.0
+        self.y_step_size = y_step_size if y_step_size is not None else 1.0
+        self.z_step_size = z_step_size if z_step_size is not None else 1.0
+        
+        # Piper mode parameters
+        self.joint_delta_step = joint_delta_step if joint_delta_step is not None else 0.00872665
+        self.translation_delta_step = translation_delta_step if translation_delta_step is not None else 0.001
+        self.rotation_delta_step = rotation_delta_step if rotation_delta_step is not None else 0.00872665
+        self.gripper_delta_step = gripper_delta_step if gripper_delta_step is not None else 0.01
+        
+        # Common state
         self.running = True
         self.episode_end_status = None  # None, "success", or "failure"
         self.intervention_flag = False
@@ -458,3 +493,300 @@ class GamepadControllerHID(InputController):
         delta_z = -self.right_y * self.z_step_size  # Up/down
 
         return delta_x, delta_y, delta_z
+
+
+class PiperGamepadController(InputController):
+    """
+    Piper 机械臂手柄控制器（增量输出版本）
+    
+    处理手柄输入并生成增量控制信号：
+    - 关节模式：返回关节角度增量 (joint_1_delta, ..., joint_6_delta)
+    - 位姿模式：返回位姿增量 (delta_x, delta_y, delta_z, delta_roll, delta_pitch, delta_yaw)
+    
+    所有绝对值计算和状态维护由 pipeline 处理。
+    """
+    
+    def __init__(
+        self,
+        joint_delta_step: float = 0.00872665,  # 约 0.5 度
+        translation_delta_step: float = 0.001,  # 1mm
+        rotation_delta_step: float = 0.00872665,  # 约 0.5 度
+        gripper_delta_step: float = 0.01,  # 1% 步长
+        control_mode: str = "joint",
+    ):
+        """
+        Args:
+            joint_delta_step: 关节角度增量步长（弧度）
+            translation_delta_step: 平移增量步长（米）
+            rotation_delta_step: 旋转增量步长（弧度）
+            gripper_delta_step: 夹爪增量步长（比例）
+            control_mode: 控制模式 ("joint" 或 "pose")
+        """
+        if pygame is None:
+            raise ImportError("pygame is required. Install it with: pip install pygame")
+        
+        # 调用父类初始化
+        super().__init__(
+            joint_delta_step=joint_delta_step,
+            translation_delta_step=translation_delta_step,
+            rotation_delta_step=rotation_delta_step,
+            gripper_delta_step=gripper_delta_step,
+        )
+        
+        self.control_mode = control_mode
+        
+        # 速度倍率控制
+        self.speed_factors = [0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0]
+        self.speed_factor_index = 2  # 默认 1.0x
+        
+        # 夹爪控制状态
+        self.last_left_trigger = 0
+        self.last_right_trigger = 0
+        self.gripper_initialized = False
+        
+        # 手柄相关
+        self.joystick = None
+        
+        # 平台相关映射
+        self._setup_platform_mappings()
+    
+    def _setup_platform_mappings(self):
+        """设置按钮和摇杆映射"""
+        if sys.platform == "win32":
+            self.button_map = {
+                'a': 0, 'b': 1, 'x': 2, 'y': 3,
+                'lb': 4, 'rb': 5, 'back': 6, 'start': 7,
+                'l3': 8, 'r3': 9, 'home': 10,
+            }
+            self.axis_map = {
+                'left_x': 0, 'left_y': 1, 'right_x': 2, 'right_y': 3,
+                'left_trigger': 4, 'right_trigger': 5,
+            }
+        else:
+            self.button_map = {
+                'a': 0, 'b': 1, 'x': 2, 'y': 3,
+                'lb': 4, 'rb': 5, 'back': 6, 'start': 7,
+                'home': 8, 'l3': 9, 'r3': 10,
+            }
+            self.axis_map = {
+                'left_x': 0, 'left_y': 1, 'right_x': 3, 'right_y': 4,
+                'left_trigger': 2, 'right_trigger': 5,
+            }
+        
+        self.hat_map = {'dpad': 0}
+    
+    def start(self):
+        """启动控制器"""
+        pygame.init()
+        pygame.joystick.init()
+        
+        if pygame.joystick.get_count() == 0:
+            logging.error("未检测到手柄，请连接手柄后重试")
+            self.running = False
+            return
+        
+        self.joystick = pygame.joystick.Joystick(0)
+        self.joystick.init()
+        logging.info(f"已初始化手柄: {self.joystick.get_name()}")
+        
+        self.running = True
+        
+        logging.info("手柄控制说明:")
+        logging.info("  左摇杆: 控制关节1和2 (关节模式) 或 XY平移 (位姿模式)")
+        logging.info("  右摇杆: 控制关节3和6 (关节模式) 或 Z平移和Yaw旋转 (位姿模式)")
+        logging.info("  方向键: 控制关节4和5 (关节模式) 或 Roll和Pitch旋转 (位姿模式)")
+        logging.info("  LT/RT: 夹爪闭合/打开")
+        logging.info("  LB/RB: 降低/提高速度")
+        logging.info("  Start: 切换关节/位姿模式")
+        logging.info("  Y: 成功完成")
+        logging.info("  A: 失败")
+        logging.info("  X: 重录")
+    
+    def stop(self):
+        """停止控制器"""
+        self.running = False
+        
+        if self.joystick is not None:
+            try:
+                self.joystick.quit()
+            except:
+                pass
+        
+        if pygame is not None:
+            try:
+                pygame.quit()
+            except:
+                pass
+    
+    def update(self):
+        """更新控制器状态（处理事件）"""
+        if not self.running:
+            return
+        
+        for event in pygame.event.get():
+            if event.type == pygame.JOYBUTTONDOWN:
+                if event.button == self.button_map.get('y', 3):
+                    self.episode_end_status = TeleopEvents.SUCCESS
+                elif event.button == self.button_map.get('a', 0):
+                    self.episode_end_status = TeleopEvents.FAILURE
+                elif event.button == self.button_map.get('x', 2):
+                    self.episode_end_status = TeleopEvents.RERECORD_EPISODE
+                elif event.button == self.button_map.get('start', 7):
+                    # 切换控制模式
+                    self.control_mode = "pose" if self.control_mode == "joint" else "joint"
+                    logging.info(f"切换到 {self.control_mode} 模式")
+                elif event.button == self.button_map.get('lb', 4):
+                    # 降低速度
+                    self.speed_factor_index = max(0, self.speed_factor_index - 1)
+                    logging.info(f"速度: {self.speed_factors[self.speed_factor_index]}x")
+                elif event.button == self.button_map.get('rb', 5):
+                    # 提高速度
+                    self.speed_factor_index = min(len(self.speed_factors) - 1, self.speed_factor_index + 1)
+                    logging.info(f"速度: {self.speed_factors[self.speed_factor_index]}x")
+            
+            elif event.type == pygame.JOYBUTTONUP:
+                if event.button in [self.button_map.get('x', 2), self.button_map.get('a', 0), self.button_map.get('y', 3)]:
+                    self.episode_end_status = None
+        
+        # 检查干预标志（通过LB+RB同时按下）
+        lb_pressed = self.joystick.get_button(self.button_map.get('lb', 4))
+        rb_pressed = self.joystick.get_button(self.button_map.get('rb', 5))
+        self.intervention_flag = lb_pressed and rb_pressed
+    
+    def get_deltas(self):
+        """
+        获取当前的增量控制信号
+        
+        Returns:
+            dict: 增量字典，根据控制模式包含不同的键：
+                - 关节模式: {joint_1_delta, ..., joint_6_delta, gripper_delta}
+                - 位姿模式: {delta_x, delta_y, delta_z, delta_roll, delta_pitch, delta_yaw, gripper_delta}
+        """
+        if not self.running or self.joystick is None:
+            if self.control_mode == "joint":
+                return {f"joint_{i+1}_delta": 0.0 for i in range(6)}
+            else:
+                return {
+                    "delta_x": 0.0, "delta_y": 0.0, "delta_z": 0.0,
+                    "delta_roll": 0.0, "delta_pitch": 0.0, "delta_yaw": 0.0,
+                }
+        
+        speed_factor = self.speed_factors[self.speed_factor_index]
+        
+        if self.control_mode == "joint":
+            return self._get_joint_deltas(speed_factor)
+        else:
+            return self._get_pose_deltas(speed_factor)
+    
+    def _get_joint_deltas(self, speed_factor: float) -> dict:
+        """
+        获取关节空间增量
+        
+        返回格式: {joint_1_delta, joint_2_delta, ..., joint_6_delta}
+        """
+        # 读取摇杆值
+        left_x = self._get_axis_value('left_x')
+        left_y = self._get_axis_value('left_y')
+        right_x = self._get_axis_value('right_x')
+        right_y = self._get_axis_value('right_y')
+        hat = self._get_hat_value('dpad')
+        
+        # 计算各关节增量
+        deltas = {
+            "joint_1_delta": -left_x * self.joint_delta_step * speed_factor,
+            "joint_2_delta": -left_y * self.joint_delta_step * speed_factor,
+            "joint_3_delta": right_y * self.joint_delta_step * speed_factor,
+            "joint_4_delta": hat[0] * self.joint_delta_step * speed_factor,
+            "joint_5_delta": -hat[1] * self.joint_delta_step * speed_factor,
+            "joint_6_delta": right_x * self.joint_delta_step * speed_factor,
+        }
+        
+        return deltas
+    
+    def _get_pose_deltas(self, speed_factor: float) -> dict:
+        """
+        获取位姿空间增量
+        
+        返回格式: {delta_x, delta_y, delta_z, delta_roll, delta_pitch, delta_yaw}
+        
+        增量是在局部坐标系（末端执行器坐标系）中定义的。
+        """
+        # 读取摇杆值
+        left_x = self._get_axis_value('left_x')
+        left_y = self._get_axis_value('left_y')
+        right_x = self._get_axis_value('right_x')
+        right_y = self._get_axis_value('right_y')
+        hat = self._get_hat_value('dpad')
+        
+        # 计算位姿增量（局部坐标系）
+        deltas = {
+            "delta_x": left_y * self.translation_delta_step * speed_factor,  # 前后
+            "delta_y": -left_x * self.translation_delta_step * speed_factor,  # 左右
+            "delta_z": -right_y * self.translation_delta_step * speed_factor,  # 上下
+            "delta_roll": hat[0] * self.rotation_delta_step * speed_factor,  # 滚转
+            "delta_pitch": -hat[1] * self.rotation_delta_step * speed_factor,  # 俯仰
+            "delta_yaw": right_x * self.rotation_delta_step * speed_factor,  # 偏航
+        }
+        
+        return deltas
+    
+    def get_gripper_delta(self) -> float:
+        """
+        获取夹爪增量
+        
+        Returns:
+            float: 夹爪增量（负值表示闭合，正值表示打开）
+        """
+        if not self.running or self.joystick is None:
+            return 0.0
+        
+        speed_factor = self.speed_factors[self.speed_factor_index]
+        
+        left_trigger = self._get_axis_value('left_trigger')
+        right_trigger = self._get_axis_value('right_trigger')
+        
+        if not self.gripper_initialized:
+            self.last_left_trigger = left_trigger
+            self.last_right_trigger = right_trigger
+            self.gripper_initialized = True
+            return 0.0
+        
+        # 计算夹爪增量
+        gripper_delta = 0.0
+        if left_trigger > 0:
+            gripper_delta -= left_trigger * self.gripper_delta_step * speed_factor
+        if right_trigger > 0:
+            gripper_delta += right_trigger * self.gripper_delta_step * speed_factor
+        
+        self.last_left_trigger = left_trigger
+        self.last_right_trigger = right_trigger
+        
+        return gripper_delta
+    
+    def _get_axis_value(self, axis_name: str) -> float:
+        """获取轴值"""
+        if axis_name not in self.axis_map:
+            return 0.0
+        
+        axis_index = self.axis_map[axis_name]
+        if axis_index >= self.joystick.get_numaxes():
+            return 0.0
+        
+        value = self.joystick.get_axis(axis_index)
+        
+        # 扳机范围转换 [-1, 1] -> [0, 1]
+        if axis_name in ['left_trigger', 'right_trigger']:
+            return (value + 1) / 2
+        
+        return value
+    
+    def _get_hat_value(self, hat_name: str) -> tuple[int, int]:
+        """获取方向键值"""
+        if hat_name not in self.hat_map:
+            return (0, 0)
+        
+        hat_index = self.hat_map[hat_name]
+        if hat_index >= self.joystick.get_numhats():
+            return (0, 0)
+        
+        return self.joystick.get_hat(hat_index)

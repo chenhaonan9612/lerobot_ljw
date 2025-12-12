@@ -13,9 +13,10 @@
 # limitations under the License.
 
 import numpy as np
+from .base_kinematics import BaseKinematics
 
 
-class RobotKinematics:
+class RobotKinematics(BaseKinematics):
     """Robot kinematics using placo library for forward and inverse kinematics."""
 
     def __init__(

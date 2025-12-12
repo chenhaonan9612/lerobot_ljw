@@ -15,4 +15,11 @@
 # limitations under the License.
 
 from .configuration_gamepad import GamepadTeleopConfig
+from .gamepad_utils import PiperGamepadController
 from .teleop_gamepad import GamepadTeleop
+
+__all__ = [
+    "GamepadTeleopConfig",
+    "PiperGamepadController",
+    "GamepadTeleop",
+]
