@@ -24,6 +24,7 @@ from ..teleoperator import Teleoperator
 from ..utils import TeleopEvents
 from .configuration_gamepad import GamepadTeleopConfig
 
+from .gamepad_utils import PiperGamepadController
 
 class GripperAction(IntEnum):
     CLOSE = 0
@@ -50,63 +51,115 @@ class GamepadTeleop(Teleoperator):
         super().__init__(config)
         self.config = config
         self.robot_type = config.type
+        self.control_mode = config.control_mode
 
         self.gamepad = None
 
     @property
     def action_features(self) -> dict:
-        if self.config.use_gripper:
-            return {
-                "dtype": "float32",
-                "shape": (4,),
-                "names": {"delta_x": 0, "delta_y": 1, "delta_z": 2, "gripper": 3},
-            }
-        else:
-            return {
-                "dtype": "float32",
-                "shape": (3,),
-                "names": {"delta_x": 0, "delta_y": 1, "delta_z": 2},
-            }
+        if self.control_mode == "joint":
+            # 关节模式
+            if self.config.use_gripper:
+                return {
+                    "dtype": "float32",
+                    "shape": (7,),
+                    "names": {
+                        "joint_1_delta": 0, "joint_2_delta": 1, "joint_3_delta": 2,
+                        "joint_4_delta": 3, "joint_5_delta": 4, "joint_6_delta": 5,
+                        "gripper_delta": 6,
+                    }
+                }
+            else:
+                return {
+                    "dtype": "float32",
+                    "shape": (6,),
+                    "names": {
+                        "joint_1_delta": 0, "joint_2_delta": 1, "joint_3_delta": 2,
+                        "joint_4_delta": 3, "joint_5_delta": 4, "joint_6_delta": 5,
+                    }
+                }
+        else:  # pose 模式
+            if self.config.use_gripper:
+                return {
+                    "dtype": "float32",
+                    "shape": (7,),
+                    "names": {
+                        "delta_x": 0, "delta_y": 1, "delta_z": 2,
+                        "delta_roll": 3, "delta_pitch": 4, "delta_yaw": 5,
+                        "gripper_delta": 6,
+                    }
+                }
+            else:
+                return {
+                    "dtype": "float32",
+                    "shape": (6,),
+                    "names": {
+                        "delta_x": 0, "delta_y": 1, "delta_z": 2,
+                        "delta_roll": 3, "delta_pitch": 4, "delta_yaw": 5,
+                    }
+                }
 
     @property
     def feedback_features(self) -> dict:
         return {}
 
     def connect(self) -> None:
-        # use HidApi for macos
-        if sys.platform == "darwin":
-            # NOTE: On macOS, pygame doesn’t reliably detect input from some controllers so we fall back to hidapi
-            from .gamepad_utils import GamepadControllerHID as Gamepad
+        # 根据 control_mode 选择控制器
+        if self.config.gamepad_type == "piper":
+            # 使用 PiperGamepadController 支持关节和位姿模式
+            
+            self.gamepad = PiperGamepadController(control_mode=self.control_mode)
         else:
-            from .gamepad_utils import GamepadController as Gamepad
-
-        self.gamepad = Gamepad()
+            # 使用传统的 GamepadController
+            if sys.platform == "darwin":
+                # NOTE: On macOS, pygame doesn't reliably detect input from some controllers so we fall back to hidapi
+                from .gamepad_utils import GamepadControllerHID as Gamepad
+            else:
+                from .gamepad_utils import GamepadController as Gamepad
+            self.gamepad = Gamepad()
+        
         self.gamepad.start()
 
     def get_action(self) -> dict[str, Any]:
         # Update the controller to get fresh inputs
         self.gamepad.update()
 
-        # Get movement deltas from the controller
-        delta_x, delta_y, delta_z = self.gamepad.get_deltas()
+        # 检查是否使用 PiperGamepadController
+        if isinstance(self.gamepad, PiperGamepadController):
+            # 同步 control_mode（手柄可能通过 Start 按钮切换了模式）
+            if hasattr(self.gamepad, 'control_mode'):
+                self.control_mode = self.gamepad.control_mode
+            
+            # PiperGamepadController: 返回增量字典
+            deltas = self.gamepad.get_deltas()
+            
+            # 获取夹爪增量
+            if self.config.use_gripper:
+                gripper_delta = self.gamepad.get_gripper_delta()
+                deltas["gripper_delta"] = gripper_delta
+            
+            return deltas
+        else:
+            # 传统 GamepadController: 返回 (delta_x, delta_y, delta_z)
+            delta_x, delta_y, delta_z = self.gamepad.get_deltas()
 
-        # Create action from gamepad input
-        gamepad_action = np.array([delta_x, delta_y, delta_z], dtype=np.float32)
+            # Create action from gamepad input
+            gamepad_action = np.array([delta_x, delta_y, delta_z], dtype=np.float32)
 
-        action_dict = {
-            "delta_x": gamepad_action[0],
-            "delta_y": gamepad_action[1],
-            "delta_z": gamepad_action[2],
-        }
+            action_dict = {
+                "delta_x": gamepad_action[0],
+                "delta_y": gamepad_action[1],
+                "delta_z": gamepad_action[2],
+            }
 
-        # Default gripper action is to stay
-        gripper_action = GripperAction.STAY.value
-        if self.config.use_gripper:
-            gripper_command = self.gamepad.gripper_command()
-            gripper_action = gripper_action_map[gripper_command]
-            action_dict["gripper"] = gripper_action
+            # Default gripper action is to stay
+            gripper_action = GripperAction.STAY.value
+            if self.config.use_gripper:
+                gripper_command = self.gamepad.gripper_command()
+                gripper_action = gripper_action_map[gripper_command]
+                action_dict["gripper"] = gripper_action
 
-        return action_dict
+            return action_dict
 
     def get_teleop_events(self) -> dict[str, Any]:
         """

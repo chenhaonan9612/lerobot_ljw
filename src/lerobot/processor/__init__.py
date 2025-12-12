@@ -70,6 +70,14 @@ from .pipeline import (
     RobotProcessorPipeline,
     TruncatedProcessorStep,
 )
+from .piper_processor import (
+    DeltaBoundsAndSafety,
+    EEDeltaToAbsolute,
+    ForwardKinematicsJointsToEE,
+    InverseKinematicsEEToJoints,
+    JointDeltaToAbsolute,
+    PoseDeltaToJoints,
+)
 from .policy_robot_bridge import (
     PolicyActionToRobotActionProcessorStep,
     RobotActionToPolicyActionProcessorStep,
@@ -130,4 +138,11 @@ __all__ = [
     "TruncatedProcessorStep",
     "UnnormalizerProcessorStep",
     "VanillaObservationProcessorStep",
+    # Piper specific processors
+    "DeltaBoundsAndSafety",
+    "EEReferenceAndDelta",
+    "ForwardKinematicsJointsToEE",
+    "InverseKinematicsEEToJoints",
+    "JointDeltaToAbsolute",
+    "PoseDeltaToJoints",
 ]

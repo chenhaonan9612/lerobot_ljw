@@ -163,25 +163,67 @@ def create_camera_instance(cam_meta: dict[str, Any]) -> dict[str, Any] | None:
 
     try:
         if cam_type == "OpenCV":
+            # 首先尝试默认格式
             cv_config = OpenCVCameraConfig(
                 index_or_path=cam_id,
                 color_mode=ColorMode.RGB,
             )
             instance = OpenCVCamera(cv_config)
+            
+            # 尝试连接
+            try:
+                logger.info(f"Connecting to {cam_type} camera: {cam_id}...")
+                instance.connect(warmup=True)
+                return {"instance": instance, "meta": cam_meta}
+            except Exception as connect_error:
+                # 如果连接失败，检查是否是超时或读取失败错误
+                error_msg = str(connect_error).lower()
+                # 检测超时、select()错误或read failed（通常由V4L2超时引起）
+                is_timeout_related = (
+                    "timeout" in error_msg or 
+                    "select()" in error_msg or 
+                    "read failed" in error_msg or
+                    "status=false" in error_msg
+                )
+                
+                if is_timeout_related:
+                    logger.warning(f"{cam_id} failed with default format (likely timeout), retrying with MJPG...")
+                    
+                    # 清理失败的实例
+                    try:
+                        if instance and instance.is_connected:
+                            instance.disconnect()
+                    except:
+                        pass
+                    
+                    # 使用MJPG格式重试
+                    cv_config_mjpg = OpenCVCameraConfig(
+                        index_or_path=cam_id,
+                        color_mode=ColorMode.RGB,
+                        fourcc="MJPG",
+                    )
+                    instance = OpenCVCamera(cv_config_mjpg)
+                    logger.info(f"Connecting to {cam_type} camera: {cam_id} with MJPG format...")
+                    instance.connect(warmup=True)
+                    logger.info(f"Successfully connected to {cam_id} using MJPG format")
+                    return {"instance": instance, "meta": cam_meta}
+                else:
+                    # 如果不是超时相关错误，直接抛出
+                    raise
+                    
         elif cam_type == "RealSense":
             rs_config = RealSenseCameraConfig(
                 serial_number_or_name=cam_id,
                 color_mode=ColorMode.RGB,
             )
             instance = RealSenseCamera(rs_config)
-        else:
-            logger.warning(f"Unknown camera type: {cam_type} for ID {cam_id}. Skipping.")
-            return None
-
-        if instance:
             logger.info(f"Connecting to {cam_type} camera: {cam_id}...")
             instance.connect(warmup=True)
             return {"instance": instance, "meta": cam_meta}
+        else:
+            logger.warning(f"Unknown camera type: {cam_type} for ID {cam_id}. Skipping.")
+            return None
+            
     except Exception as e:
         logger.error(f"Failed to connect or configure {cam_type} camera {cam_id}: {e}")
         if instance and instance.is_connected:
