@@ -542,6 +542,46 @@ class RealSenseCamera(Camera):
 
         return frame
 
+    def get_latest_frame(self, timeout_ms: float = 100) -> NDArray[Any]:
+        """
+        Get the latest cached frame from the background thread.
+
+        This method automatically starts the background read thread if not already running,
+        and returns the most recent frame without waiting for a new frame event.
+        This is more efficient than async_read for high-frequency polling scenarios.
+
+        Args:
+            timeout_ms (float): Maximum time to wait for the first frame if thread just started.
+                               Defaults to 100ms.
+
+        Returns:
+            np.ndarray: The latest cached frame as a NumPy array.
+
+        Raises:
+            DeviceNotConnectedError: If the camera is not connected.
+            TimeoutError: If no frame is available within timeout (first call only).
+        """
+        if not self.is_connected:
+            raise DeviceNotConnectedError(f"{self} is not connected.")
+
+        # 启动后台读取线程（如果还未启动）
+        if self.thread is None or not self.thread.is_alive():
+            self._start_read_thread()
+            # 等待第一帧
+            time.sleep(timeout_ms / 1000.0)
+
+        # 直接读取最新缓存帧（不等待新帧事件）
+        with self.frame_lock:
+            frame = self.latest_frame
+
+        if frame is None:
+            raise TimeoutError(
+                f"No frame available from camera {self} after {timeout_ms} ms. "
+                f"Thread may not have captured first frame yet."
+            )
+
+        return frame
+
     def disconnect(self) -> None:
         """
         Disconnects from the camera, stops the pipeline, and cleans up resources.

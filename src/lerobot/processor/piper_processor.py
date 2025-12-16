@@ -34,8 +34,10 @@ from lerobot.processor.pipeline import (
     ProcessorStep,
     ProcessorStepRegistry,
     RobotActionProcessorStep,
+    InfoProcessorStep
 )
 from lerobot.processor.core import EnvTransition, TransitionKey
+from lerobot.motors.piper import MOTOR_NAMES
 
 
 @dataclass
@@ -60,7 +62,7 @@ class DeltaBoundsAndSafety(RobotActionProcessorStep):
     max_joint_delta: float = 0.1  # 约 5.7 度
     max_translation_delta: float = 0.01  # 10mm
     max_rotation_delta: float = 0.1  # 约 5.7 度
-    max_gripper_delta: float = 0.05  # 5%
+    max_gripper_delta: float = 0.1  # 5%
     _last_deltas: dict[str, float] = field(default_factory=dict, init=False, repr=False)
     
     def action(self, action: RobotAction) -> RobotAction:
@@ -186,9 +188,7 @@ class EEDeltaToAbsolute(ProcessorStep):
     """
     
     kinematics: PiperKinematics | None = None
-    motor_names: list[str] = field(default_factory=lambda: [
-        "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"
-    ])
+    motor_names: list[str] = field(default_factory=lambda: MOTOR_NAMES)
     use_latched_reference: bool = True
     reference_ee_pose: tuple[np.ndarray, np.ndarray] | None = field(default=None, init=False, repr=False)
     _initialized: bool = field(default=False, init=False, repr=False)
@@ -463,9 +463,7 @@ class PoseDeltaToJoints(RobotActionProcessorStep):
     """
     
     kinematics: PiperKinematics | None = None
-    motor_names: list[str] = field(default_factory=lambda: [
-        "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"
-    ])
+    motor_names: list[str] = field(default_factory=lambda: MOTOR_NAMES)
     max_translation_delta: float = 0.01  # 10mm
     max_rotation_delta: float = 0.1  # 约 5.7 度
     joint_limits: dict[str, tuple[float, float]] = field(default_factory=dict)
@@ -641,9 +639,7 @@ class InverseKinematicsEEToJoints(ProcessorStep):
     """
     
     kinematics: PiperKinematics | None = None
-    motor_names: list[str] = field(default_factory=lambda: [
-        "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"
-    ])
+    motor_names: list[str] = field(default_factory=lambda: MOTOR_NAMES)
     joint_limits: dict[str, tuple[float, float]] = field(default_factory=dict)
     
     def __call__(self, transition: EnvTransition) -> EnvTransition:
@@ -772,9 +768,7 @@ class ForwardKinematicsJointsToEE(ObservationProcessorStep):
     """
     
     kinematics: PiperKinematics | None = None
-    motor_names: list[str] = field(default_factory=lambda: [
-        "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"
-    ])
+    motor_names: list[str] = field(default_factory=lambda: MOTOR_NAMES)
     
     def observation(self, observation: RobotObservation) -> RobotObservation:
         """
@@ -867,3 +861,177 @@ class ForwardKinematicsJointsToEE(ObservationProcessorStep):
             "motor_names": self.motor_names,
         }
 
+@ProcessorStepRegistry.register("robot_info_processor_step")
+@dataclass
+class RobotInfoProcessorStep(InfoProcessorStep):
+    """
+    Processor step that extracts info from pipeline and calls robot's hook method.
+    
+    This step should be placed in the robot_action_processor pipeline (before robot.send_action).
+    It extracts the 'info' field from the transition and calls robot.process_info_before_action(info).
+    
+    Attributes:
+        robot: The robot instance whose process_info_before_action method will be called.
+    
+    Example:
+        ```python
+        from lerobot.processor import RobotProcessorPipeline, RobotInfoProcessorStep
+        from lerobot.robots import make_robot_from_config
+        
+        robot = make_robot_from_config(robot_config)
+        
+        robot_action_processor = RobotProcessorPipeline[
+            tuple[RobotAction, RobotObservation], RobotAction
+        ](
+            steps=[
+                RobotInfoProcessorStep(robot=robot),  # 处理 info
+                # ... 其他处理步骤
+            ],
+            to_transition=robot_action_observation_to_transition,
+            to_output=transition_to_robot_action,
+        )
+        ```
+    
+    Note:
+        - This step does not modify the transition, it only triggers a side effect on the robot.
+        - The robot's process_info_before_action method should be non-blocking and fast.
+        - If no info is present in the transition, None will be passed to the hook method.
+    """
+    
+    robot: Any = field(default=None, repr=False)
+    
+    def __post_init__(self):
+        """Validate that robot is provided."""
+        if self.robot is None:
+            raise ValueError(
+                "RobotInfoProcessorStep requires a robot instance. "
+                "Please provide robot=your_robot_instance when creating this step."
+            )
+    
+    def info(self, info: dict) -> dict[str, Any]:
+        """
+        Extract info and call robot's hook method.
+        
+        Args:
+            info: The environment info data.
+        
+        Returns:
+            The same transition unchanged (this step only triggers side effects).
+        """
+
+        # 调用 robot 的钩子方法
+        if hasattr(self.robot, 'process_info_before_action'):
+            self.robot.process_info_before_action(info)
+        
+        # 返回未修改的 transition
+        return info
+    
+    def transform_features(
+        self, features: dict[PipelineFeatureType, dict[str, PolicyFeature]]
+    ) -> dict[PipelineFeatureType, dict[str, PolicyFeature]]:
+        return features
+@dataclass
+@ProcessorStepRegistry.register("joint_delta_to_reverse_observation")
+class JointDeltaToReverseObservationProcessorStep(ProcessorStep):
+    """
+    将关节空间增量转换为绝对关节角度
+    
+    输入: {joint_1_delta, ..., joint_6_delta, gripper_delta} + robot_observation + info
+    输出: {joint_1_delta, ..., joint_6_delta, gripper_delta}
+    
+    Attributes:
+        motor_names: 电机名称列表
+        max_delta: 最大增量限制（弧度，安全保护）
+        joint_limits: 关节限位字典
+        robot_observation: 当前机器人观测（用于获取当前位置）
+    """
+    
+    motor_names: list[str] = field(default_factory=lambda: [
+        "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6", "gripper"
+    ])
+    max_delta: float = 0.1
+    joint_limits: dict[str, tuple[float, float]] = field(default_factory=dict)
+    
+    def __call__(self, transition: "EnvTransition") -> "EnvTransition":
+        """
+        处理 transition，从观测中获取当前关节位置，并将增量转换为绝对值
+        
+        Args:
+            transition: 包含 action 和 observation 的 EnvTransition
+            
+        Returns:
+            更新后的 transition
+        """
+        info = transition.get(TransitionKey.INFO)
+        updated_action = transition.get(TransitionKey.ACTION)
+        if info.get("go_home_triggered",False):
+            # 从 transition 中获取 action 和 observation
+            action = transition.get(TransitionKey.ACTION)
+            observation = transition.get(TransitionKey.OBSERVATION)
+            
+            if action is None or observation is None:
+                return transition
+            
+            # 调用原有的 action 方法，但传入 observation
+            updated_action = self._process_action(action, observation)
+        
+        # 返回更新后的 transition
+        return EnvTransition(
+            observation=transition.get(TransitionKey.OBSERVATION),
+            action=updated_action,
+            reward=transition.get(TransitionKey.REWARD),
+            done=transition.get(TransitionKey.DONE),
+            truncated=transition.get(TransitionKey.TRUNCATED),
+            info=transition.get(TransitionKey.INFO),
+            complementary_data=transition.get(TransitionKey.COMPLEMENTARY_DATA),
+        )
+    
+    def _process_action(self, action: RobotAction, observation: RobotObservation) -> RobotAction:
+        """
+        将增量转换为绝对值
+        
+        Args:
+            action: 增量动作字典
+            observation: 当前机器人观测
+            
+        Returns:
+            绝对动作字典
+        """
+        if not isinstance(action, dict):
+            return action
+        
+        absolute_action = {}
+        
+        for motor_name in self.motor_names:
+            # 获取当前值
+            current_pos = observation.get(f"{motor_name}.pos", 0.0)
+            
+            # 获取增量
+            delta = -current_pos
+            
+            # 限制增量大小
+            delta = np.clip(delta, -self.max_delta, self.max_delta)
+            
+            # 计算目标位置
+            target_pos = current_pos + delta
+            
+            # 应用关节限位
+            if motor_name in self.joint_limits:
+                min_limit, max_limit = self.joint_limits[motor_name]
+                target_pos_clamped = np.clip(target_pos, min_limit, max_limit)
+                # 计算应用限位后的实际 delta
+                delta_clamped = target_pos_clamped - current_pos
+                target_pos = target_pos_clamped
+            else:
+                delta_clamped = delta
+            
+            absolute_action[f"{motor_name}_delta"] = float(delta_clamped)
+        
+        return absolute_action
+        
+    
+    def transform_features(
+        self, features: dict[PipelineFeatureType, dict[str, PolicyFeature]]
+    ) -> dict[PipelineFeatureType, dict[str, PolicyFeature]]:
+        return features
+    

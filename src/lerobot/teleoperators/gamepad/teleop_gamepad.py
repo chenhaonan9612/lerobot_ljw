@@ -52,51 +52,47 @@ class GamepadTeleop(Teleoperator):
         self.config = config
         self.robot_type = config.type
         self.control_mode = config.control_mode
-
+        self.gamepad_type = config.gamepad_type
         self.gamepad = None
 
     @property
     def action_features(self) -> dict:
+        if self.gamepad_type != "piper":
+            if self.config.use_gripper:
+                return {
+                    "delta_x": float,
+                    "delta_y": float,
+                    "delta_z": float,
+                    "gripper": float
+                }
+            else:
+                return {
+                    "delta_x": float, "delta_y": float, "delta_z": float,
+                }
         if self.control_mode == "joint":
             # 关节模式
             if self.config.use_gripper:
                 return {
-                    "dtype": "float32",
-                    "shape": (7,),
-                    "names": {
-                        "joint_1_delta": 0, "joint_2_delta": 1, "joint_3_delta": 2,
-                        "joint_4_delta": 3, "joint_5_delta": 4, "joint_6_delta": 5,
-                        "gripper_delta": 6,
-                    }
+                        "joint_1_delta": float, "joint_2_delta": float, "joint_3_delta": float,
+                        "joint_4_delta": float, "joint_5_delta": float, "joint_6_delta": float,
+                        "gripper_delta": float,
                 }
             else:
                 return {
-                    "dtype": "float32",
-                    "shape": (6,),
-                    "names": {
-                        "joint_1_delta": 0, "joint_2_delta": 1, "joint_3_delta": 2,
-                        "joint_4_delta": 3, "joint_5_delta": 4, "joint_6_delta": 5,
-                    }
+                    "joint_1_delta": float, "joint_2_delta": float, "joint_3_delta": float,
+                    "joint_4_delta": float, "joint_5_delta": float, "joint_6_delta": float,
                 }
         else:  # pose 模式
             if self.config.use_gripper:
                 return {
-                    "dtype": "float32",
-                    "shape": (7,),
-                    "names": {
-                        "delta_x": 0, "delta_y": 1, "delta_z": 2,
-                        "delta_roll": 3, "delta_pitch": 4, "delta_yaw": 5,
-                        "gripper_delta": 6,
-                    }
+                    "delta_x": float, "delta_y": float, "delta_z": float,
+                    "delta_roll": float, "delta_pitch": float, "delta_yaw": float,
+                    "gripper_delta": float,
                 }
             else:
                 return {
-                    "dtype": "float32",
-                    "shape": (6,),
-                    "names": {
-                        "delta_x": 0, "delta_y": 1, "delta_z": 2,
-                        "delta_roll": 3, "delta_pitch": 4, "delta_yaw": 5,
-                    }
+                    "delta_x": float, "delta_y": float, "delta_z": float,
+                    "delta_roll": float, "delta_pitch": float, "delta_yaw": float,
                 }
 
     @property
@@ -127,8 +123,8 @@ class GamepadTeleop(Teleoperator):
         # 检查是否使用 PiperGamepadController
         if isinstance(self.gamepad, PiperGamepadController):
             # 同步 control_mode（手柄可能通过 Start 按钮切换了模式）
-            if hasattr(self.gamepad, 'control_mode'):
-                self.control_mode = self.gamepad.control_mode
+            # if hasattr(self.gamepad, 'control_mode'):
+            #     self.control_mode = self.gamepad.control_mode
             
             # PiperGamepadController: 返回增量字典
             deltas = self.gamepad.get_deltas()
@@ -232,3 +228,17 @@ class GamepadTeleop(Teleoperator):
         """Send feedback to the gamepad."""
         # Gamepad doesn't support feedback
         pass
+
+    def get_info(self) -> dict:
+        """
+        Retrieve the current info from the telelop device.
+
+        Returns:
+            dict[str, Any]: A flat dictionary representing the telelop device's current info. 
+        """
+        return self.gamepad.get_info()
+    
+    def reset(self) -> None:
+        self.gamepad.go_home_triggered=False
+        self.gamepad.movement_speed_index=9
+        

@@ -101,7 +101,7 @@ PIPER_SPECS = {
         "joint_5": (-1.22, 1.22),  # -70.0, 70.0
         "joint_6": (-2.09439, 2.09439),  # -120.0, 120.0
     },
-    "gripper_limits": (0.0, 1.0),  # Normalized 0-1
+    "gripper_limits": {"gripper": (0.0, 1.0)},  # Normalized 0-1
 }
 
 # Default positions
@@ -200,7 +200,7 @@ ENABLE_TIMEOUT = 5.0
 DISABLE_TIMEOUT = 5.0
 
 # Default movement parameters
-DEFAULT_MOVE_SPEED = 30  # 0-100
+DEFAULT_MOVE_SPEED = 90  # 0-100
 DEFAULT_GRIPPER_SPEED = 3000  # SDK units
 DEFAULT_GRIPPER_FORCE = 0  # 0: auto
 
@@ -208,3 +208,7 @@ DEFAULT_GRIPPER_FORCE = 0  # 0: auto
 ENABLE_ALL_MOTORS = 7  # Binary: 0b111 (all 6 joints + gripper)
 ENABLE_JOINTS_ONLY = 6  # Binary: 0b110 (6 joints only)
 ENABLE_GRIPPER_ONLY = 1  # Binary: 0b001 (gripper only)
+
+#Processor constrains
+MOTOR_NAMES = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"]
+MOTOR_NAMES_WITH_GRIPPER = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6", "gripper"]

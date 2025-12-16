@@ -77,6 +77,7 @@ from .piper_processor import (
     InverseKinematicsEEToJoints,
     JointDeltaToAbsolute,
     PoseDeltaToJoints,
+    RobotInfoProcessorStep
 )
 from .policy_robot_bridge import (
     PolicyActionToRobotActionProcessorStep,
@@ -121,6 +122,7 @@ __all__ = [
     "ProcessorStepRegistry",
     "RobotAction",
     "RobotActionProcessorStep",
+    "RobotInfoProcessorStep",
     "RobotObservation",
     "RenameObservationsProcessorStep",
     "RewardClassifierProcessorStep",

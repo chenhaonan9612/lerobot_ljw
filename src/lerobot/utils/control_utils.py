@@ -16,7 +16,7 @@
 # Utilities
 ########################################################################################
 
-
+import threading,tkinter as tk
 import logging
 import traceback
 from contextlib import nullcontext
@@ -135,6 +135,7 @@ def init_keyboard_listener():
     events["exit_early"] = False
     events["rerecord_episode"] = False
     events["stop_recording"] = False
+    events["start_recording"] = False
 
     if is_headless():
         logging.warning(
@@ -148,7 +149,10 @@ def init_keyboard_listener():
 
     def on_press(key):
         try:
-            if key == keyboard.Key.right:
+            if key == keyboard.Key.space:
+                print("Space key pressed. Starting recording...")
+                events["start_recording"] = True
+            elif key == keyboard.Key.right:
                 print("Right arrow key pressed. Exiting loop...")
                 events["exit_early"] = True
             elif key == keyboard.Key.left:
@@ -164,6 +168,19 @@ def init_keyboard_listener():
 
     listener = keyboard.Listener(on_press=on_press)
     listener.start()
+    #Linux(WSL2) 下的 pynput 依赖 X11/Xorg（显示服务器）实现全局键盘监听，无 GUI 环境（X Server）时，pynput 无法注册 / 捕获任何键盘事件，所以随便创建一个 X11 显示窗口即可
+    def startGui():
+        root = tk.Tk()
+        root.title("WSL2 X11 Bridge")
+        root.geometry("1x1")
+        root.iconify()
+        root.mainloop()
+ 
+    def runGuiThread():
+        gui_thread = threading.Thread(target=startGui, daemon=True)
+        gui_thread.start()
+ 
+    runGuiThread()
 
     return listener, events
 

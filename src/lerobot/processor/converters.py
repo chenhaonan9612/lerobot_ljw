@@ -235,6 +235,33 @@ def robot_action_observation_to_transition(
 
     return create_transition(action=action, observation=observation)
 
+def robot_action_observation_info_to_transition(action_observation_info: tuple[RobotAction, RobotObservation, dict],
+) -> EnvTransition:
+    """
+    Convert a raw robot action and observation dictionary into a standardized `EnvTransition`.
+
+    Args:
+        action: The raw action dictionary from a teleoperation device or controller.
+        observation: The raw observation dictionary from the environment.
+
+    Returns:
+        An `EnvTransition` containing the formatted observation.
+    """
+    if not isinstance(action_observation_info, tuple):
+        raise ValueError("action_observation_info should be a tuple type with an action and observation")
+
+    action, observation, info = action_observation_info
+
+    if action is not None and not isinstance(action, dict):
+        raise ValueError(f"Action should be a RobotAction type got {type(action)}")
+
+    if observation is not None and not isinstance(observation, dict):
+        raise ValueError(f"Observation should be a RobotObservation type got {type(observation)}")
+    
+    if info is not None and not isinstance(info, dict):
+        raise ValueError(f"Observation should be a dict type got {type(observation)}")
+
+    return create_transition(action=action, observation=observation, info=info)
 
 def robot_action_to_transition(action: RobotAction) -> EnvTransition:
     """
@@ -264,6 +291,20 @@ def observation_to_transition(observation: RobotObservation) -> EnvTransition:
     if not isinstance(observation, dict):
         raise ValueError(f"Observation should be a RobotObservation type got {type(observation)}")
     return create_transition(observation=observation)
+
+def info_to_transition(info: dict) -> EnvTransition:
+    """
+    Convert a raw robot observation dictionary into a standardized `EnvTransition`.
+
+    Args:
+        observation: The raw observation dictionary from the environment.
+
+    Returns:
+        An `EnvTransition` containing the formatted observation.
+    """
+    if not isinstance(info, dict):
+        raise ValueError(f"Info should be a dict type got {type(observation)}")
+    return create_transition(info=info)
 
 
 def transition_to_robot_action(transition: EnvTransition) -> RobotAction:
