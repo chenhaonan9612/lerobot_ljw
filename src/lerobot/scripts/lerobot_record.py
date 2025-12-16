@@ -257,6 +257,8 @@ def record_loop(
     control_time_s: int | None = None,
     single_task: str | None = None,
     display_data: bool = False,
+    *args,
+    **kwargs
 ):
     if dataset is not None and dataset.fps != fps:
         raise ValueError(f"The dataset fps should be equal to requested fps ({dataset.fps} != {fps}).")
@@ -322,7 +324,10 @@ def record_loop(
 
         elif policy is None and isinstance(teleop, Teleoperator):
             act = teleop.get_action()
-
+            #Get current info,仅仅适用于piper机械臂，当按“Y”时，要实现机械臂回零
+            if "robot_info_processor" in kwargs:
+                info = teleop.get_info()
+                act = kwargs["robot_info_processor"]((act, obs, info))
             # Applies a pipeline to the raw teleop action, default is IdentityProcessor
             act_processed_teleop = teleop_action_processor((act, obs))
 
@@ -366,7 +371,6 @@ def record_loop(
 
         dt_s = time.perf_counter() - start_loop_t
         precise_sleep(1 / fps - dt_s)
-
         timestamp = time.perf_counter() - start_episode_t
 
 

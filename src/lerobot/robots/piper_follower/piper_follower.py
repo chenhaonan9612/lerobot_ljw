@@ -59,6 +59,10 @@ class PiperFollower(Robot):
             },
             calibration=self.calibration,
         )
+
+        self.movement_speed = 90
+        
+        self.go_home_triggered = False
         
         # Create cameras
         self.cameras = make_cameras_from_configs(config.cameras)
@@ -91,6 +95,11 @@ class PiperFollower(Robot):
         """Check if robot is connected."""
         return self.bus.is_connected and all(cam.is_connected for cam in self.cameras.values())
 
+    def reset(self) -> None:
+        self.bus.go_home(self.movement_speed)
+        self.go_home_triggered=False
+        self.movement_speed=90
+
     def connect(self, calibrate: bool = True) -> None:
         """
         Connect to the Piper arm and cameras.
@@ -110,7 +119,11 @@ class PiperFollower(Robot):
 
         # Configure motors
         self.configure()
-        
+
+        #set robot go zero position
+                    # go zero position
+        self.bus.go_home(self.movement_speed)
+
         logger.info(f"{self} connected.")
 
     @property
@@ -152,16 +165,17 @@ class PiperFollower(Robot):
 
         # Read arm position
         start = time.perf_counter()
-        obs_dict = self.bus.sync_read("Present_Position")
+        obs_dict = self.bus.read()
         obs_dict = {f"{motor}.pos": val for motor, val in obs_dict.items()}
         
         dt_ms = (time.perf_counter() - start) * 1e3
         logger.debug(f"{self} read state: {dt_ms:.1f}ms")
 
         # Capture images from cameras
+        # 使用统一的 get_latest_frame 接口，自动管理后台线程
         for cam_key, cam in self.cameras.items():
             start = time.perf_counter()
-            obs_dict[cam_key] = cam.async_read()
+            obs_dict[cam_key] = cam.get_latest_frame(timeout_ms=100)
             dt_ms = (time.perf_counter() - start) * 1e3
             logger.debug(f"{self} read {cam_key}: {dt_ms:.1f}ms")
 
@@ -189,7 +203,8 @@ class PiperFollower(Robot):
             goal_pos = ensure_safe_goal_position(goal_present_pos, self.config.max_relative_target)
 
         # Send goal position to the arm
-        self.bus.sync_write("Goal_Position", goal_pos)
+        self.bus.sync_write("Goal_Position", goal_pos, self.movement_speed)
+        # self.bus.joint_write(list(goal_pos.values())[:-1],list(goal_pos.values())[-1],self.movement_speed)
         return {f"{motor}.pos": val for motor, val in goal_pos.items()}
 
     def disconnect(self):
@@ -205,3 +220,22 @@ class PiperFollower(Robot):
             cam.disconnect()
 
         logger.info(f"{self} disconnected.")
+    
+    def process_info_before_action(self, info: dict[str, Any] | None) -> None:
+        """处理 pipeline 传递的 info，配置机器人参数"""
+        if info is None:
+            return
+        
+        if "movement_speed" in info:
+            self.movement_speed = info["movement_speed"]
+        
+        if "go_home_triggered" in info:
+            if self.go_home_triggered == False:
+                self.go_home_triggered = info["go_home_triggered"]
+                if self.go_home_triggered:
+                    self.bus.go_home(self.movement_speed)
+            else:
+                self.bus.go_home(self.movement_speed)
+        
+
+

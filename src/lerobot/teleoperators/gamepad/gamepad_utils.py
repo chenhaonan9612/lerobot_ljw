@@ -13,11 +13,11 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-
+import os
 import sys
 import logging
 import numpy as np
-
+from typing import Any
 from ..utils import TeleopEvents
 
 try:
@@ -66,11 +66,10 @@ class InputController:
         self.joint_delta_step = joint_delta_step if joint_delta_step is not None else 0.00872665
         self.translation_delta_step = translation_delta_step if translation_delta_step is not None else 0.001
         self.rotation_delta_step = rotation_delta_step if rotation_delta_step is not None else 0.00872665
-        self.gripper_delta_step = gripper_delta_step if gripper_delta_step is not None else 0.01
+        self.gripper_delta_step = gripper_delta_step if gripper_delta_step is not None else 0.1
         
         # Common state
         self.running = True
-        self.episode_end_status = None  # None, "success", or "failure"
         self.intervention_flag = False
         self.open_gripper_command = False
         self.close_gripper_command = False
@@ -100,16 +99,6 @@ class InputController:
         """Ensure resources are released when exiting 'with' block."""
         self.stop()
 
-    def get_episode_end_status(self):
-        """
-        Get the current episode end status.
-
-        Returns:
-            None if episode should continue, "success" or "failure" otherwise
-        """
-        status = self.episode_end_status
-        self.episode_end_status = None  # Reset after reading
-        return status
 
     def should_intervene(self):
         """Return True if intervention flag was set."""
@@ -508,10 +497,10 @@ class PiperGamepadController(InputController):
     
     def __init__(
         self,
-        joint_delta_step: float = 0.00872665,  # 约 0.5 度
+        joint_delta_step: float = 0.00872665 *10,  # 约 0.5 度
         translation_delta_step: float = 0.001,  # 1mm
         rotation_delta_step: float = 0.00872665,  # 约 0.5 度
-        gripper_delta_step: float = 0.01,  # 1% 步长
+        gripper_delta_step: float = 0.05,  # 5% 步长
         control_mode: str = "joint",
     ):
         """
@@ -538,11 +527,26 @@ class PiperGamepadController(InputController):
         # 速度倍率控制
         self.speed_factors = [0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0]
         self.speed_factor_index = 2  # 默认 1.0x
+
+        #关节运行速度
+        self.movement_speeds = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+        self.movement_speed_index = 9   # Default 100%
+        
+        # 长按LB/RB调整速度的状态
+        self.lb_press_start_time = None
+        self.rb_press_start_time = None
+        self.long_press_threshold = 0.5  # 长按阈值（秒）
+        self.speed_adjust_interval = 0.2  # 速度调整间隔（秒）
+        self.last_speed_adjust_time = 0
+        
+        # 回到初始位置标志（按下时触发一次）
+        self.go_home_triggered = False
         
         # 夹爪控制状态
         self.last_left_trigger = 0
         self.last_right_trigger = 0
         self.gripper_initialized = False
+        self.gripper_state = 0  # 夹爪开合度 (0-1)
         
         # 手柄相关
         self.joystick = None
@@ -596,12 +600,30 @@ class PiperGamepadController(InputController):
         logging.info("  右摇杆: 控制关节3和6 (关节模式) 或 Z平移和Yaw旋转 (位姿模式)")
         logging.info("  方向键: 控制关节4和5 (关节模式) 或 Roll和Pitch旋转 (位姿模式)")
         logging.info("  LT/RT: 夹爪闭合/打开")
-        logging.info("  LB/RB: 降低/提高速度")
+        logging.info("  LB/RB: 降低/提高速度 (短按调整速度因子，长按调整关节运行速度)")
         logging.info("  Start: 切换关节/位姿模式")
-        logging.info("  Y: 成功完成")
-        logging.info("  A: 失败")
-        logging.info("  X: 重录")
-    
+        logging.info("  B: 回到初始位置")
+     
+    def print_state(self):
+        """Print current status of robot arm"""
+
+         # Clear screen and print status information
+        os.system('cls' if os.name == 'nt' else 'clear')
+
+        print("=== Robot Arm Control Status ===")
+        print(f"Command mode: {self.control_mode}")
+        print(f"Speed factor: x{self.speed_factors[self.speed_factor_index]}")
+        print(f"Movement speed: {self.movement_speeds[self.movement_speed_index]}%")
+        print(f"Gripper state: {self.gripper_state:.1f}%")
+
+        print("=== 手柄控制说明 === ")
+        print("  左摇杆: 控制关节1和2 (关节模式) 或 XY平移 (位姿模式)")
+        print("  右摇杆: 控制关节3和6 (关节模式) 或 Z平移和Yaw旋转 (位姿模式)")
+        print("  方向键: 控制关节4和5 (关节模式) 或 Roll和Pitch旋转 (位姿模式)")
+        print("  LT/RT: 夹爪闭合/打开")
+        print("  LB/RB: 降低/提高速度 (短按调整速度因子，长按调整关节运行速度)")
+        print("  B: 回到初始位置")
+
     def stop(self):
         """停止控制器"""
         self.running = False
@@ -622,31 +644,50 @@ class PiperGamepadController(InputController):
         """更新控制器状态（处理事件）"""
         if not self.running:
             return
+        # self.print_state()
+        import time
+        current_time = time.time()
         
         for event in pygame.event.get():
             if event.type == pygame.JOYBUTTONDOWN:
-                if event.button == self.button_map.get('y', 3):
-                    self.episode_end_status = TeleopEvents.SUCCESS
-                elif event.button == self.button_map.get('a', 0):
-                    self.episode_end_status = TeleopEvents.FAILURE
-                elif event.button == self.button_map.get('x', 2):
-                    self.episode_end_status = TeleopEvents.RERECORD_EPISODE
-                elif event.button == self.button_map.get('start', 7):
-                    # 切换控制模式
-                    self.control_mode = "pose" if self.control_mode == "joint" else "joint"
-                    logging.info(f"切换到 {self.control_mode} 模式")
-                elif event.button == self.button_map.get('lb', 4):
-                    # 降低速度
-                    self.speed_factor_index = max(0, self.speed_factor_index - 1)
-                    logging.info(f"速度: {self.speed_factors[self.speed_factor_index]}x")
+                if event.button == self.button_map.get('lb', 4):
+                    # 记录LB按下时间
+                    self.lb_press_start_time = current_time
                 elif event.button == self.button_map.get('rb', 5):
-                    # 提高速度
-                    self.speed_factor_index = min(len(self.speed_factors) - 1, self.speed_factor_index + 1)
-                    logging.info(f"速度: {self.speed_factors[self.speed_factor_index]}x")
+                    # 记录RB按下时间
+                    self.rb_press_start_time = current_time
+                elif event.button == self.button_map.get('b', 1):
+                    # B按钮：回到初始位置（按下时触发一次）
+                    self.go_home_triggered = True
+                    logging.info("触发回到初始位置")
             
             elif event.type == pygame.JOYBUTTONUP:
-                if event.button in [self.button_map.get('x', 2), self.button_map.get('a', 0), self.button_map.get('y', 3)]:
-                    self.episode_end_status = None
+                # B按钮释放不需要处理，因为go_home只触发一次
+                if event.button == self.button_map.get('lb', 4):
+                    # LB短按：降低速度因子
+                    if self.lb_press_start_time and (current_time - self.lb_press_start_time) < self.long_press_threshold:
+                        self.speed_factor_index = max(0, self.speed_factor_index - 1)
+                        logging.info(f"速度因子: {self.speed_factors[self.speed_factor_index]}x")
+                    self.lb_press_start_time = None
+                elif event.button == self.button_map.get('rb', 5):
+                    # RB短按：提高速度因子
+                    if self.rb_press_start_time and (current_time - self.rb_press_start_time) < self.long_press_threshold:
+                        self.speed_factor_index = min(len(self.speed_factors) - 1, self.speed_factor_index + 1)
+                        logging.info(f"速度因子: {self.speed_factors[self.speed_factor_index]}x")
+                    self.rb_press_start_time = None
+        
+        # 检查长按LB/RB调整关节运行速度
+        if self.lb_press_start_time and (current_time - self.lb_press_start_time) >= self.long_press_threshold:
+            if current_time - self.last_speed_adjust_time >= self.speed_adjust_interval:
+                self.movement_speed_index = max(0, self.movement_speed_index - 1)
+                logging.info(f"关节运行速度: {self.movement_speeds[self.movement_speed_index]}%")
+                self.last_speed_adjust_time = current_time
+        
+        if self.rb_press_start_time and (current_time - self.rb_press_start_time) >= self.long_press_threshold:
+            if current_time - self.last_speed_adjust_time >= self.speed_adjust_interval:
+                self.movement_speed_index = min(len(self.movement_speeds) - 1, self.movement_speed_index + 1)
+                logging.info(f"关节运行速度: {self.movement_speeds[self.movement_speed_index]}%")
+                self.last_speed_adjust_time = current_time
         
         # 检查干预标志（通过LB+RB同时按下）
         lb_pressed = self.joystick.get_button(self.button_map.get('lb', 4))
@@ -734,6 +775,10 @@ class PiperGamepadController(InputController):
         """
         获取夹爪增量
         
+        逻辑：
+        - LT（左扳机）：闭合夹爪（减小gripper_state）
+        - RT（右扳机）：打开夹爪（增大gripper_state）
+        
         Returns:
             float: 夹爪增量（负值表示闭合，正值表示打开）
         """
@@ -745,22 +790,29 @@ class PiperGamepadController(InputController):
         left_trigger = self._get_axis_value('left_trigger')
         right_trigger = self._get_axis_value('right_trigger')
         
+        # 初始化
         if not self.gripper_initialized:
-            self.last_left_trigger = left_trigger
-            self.last_right_trigger = right_trigger
             self.gripper_initialized = True
             return 0.0
-        
-        # 计算夹爪增量
+
         gripper_delta = 0.0
+        
+        # 处理左扳机（闭合夹爪）
         if left_trigger > 0:
-            gripper_delta -= left_trigger * self.gripper_delta_step * speed_factor
+            # 正常减小
+            delta = -left_trigger * self.gripper_delta_step * speed_factor
+            new_state = max(0, self.gripper_state + delta)
+            gripper_delta = new_state - self.gripper_state
+            self.gripper_state = new_state
+
+        # 处理右扳机（打开夹爪）
         if right_trigger > 0:
-            gripper_delta += right_trigger * self.gripper_delta_step * speed_factor
-        
-        self.last_left_trigger = left_trigger
-        self.last_right_trigger = right_trigger
-        
+            # 正常增加（前提是没有用左扳机跳跃过）
+            delta = right_trigger * self.gripper_delta_step * speed_factor
+            new_state = min(5, self.gripper_state + delta)
+            gripper_delta = new_state - self.gripper_state
+            self.gripper_state = new_state
+
         return gripper_delta
     
     def _get_axis_value(self, axis_name: str) -> float:
@@ -790,3 +842,17 @@ class PiperGamepadController(InputController):
             return (0, 0)
         
         return self.joystick.get_hat(hat_index)
+
+
+    def get_info(self) -> dict[str, Any]:
+        """
+        Retrieve the current info from the telelop device.
+
+        Returns:
+            dict[str, Any]: A flat dictionary representing the telelop device's current info. 
+        """
+        return {
+            "movement_speed": self.movement_speeds[self.movement_speed_index],
+            "go_home_triggered": self.go_home_triggered
+        }
+    

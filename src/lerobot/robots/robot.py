@@ -164,6 +164,32 @@ class Robot(abc.ABC):
 
         pass
 
+
+    def process_info_before_action(self, info: dict[str, Any] | None) -> None:
+        """
+        Hook method to process info from pipeline before sending action to robot.
+        
+        This method is called automatically before send_action() if info is available from the pipeline.
+        Subclasses can override this method to configure the robot based on info data.
+        
+        Args:
+            info (dict[str, Any] | None): Information dictionary from pipeline, or None if no info available.
+                This can contain configuration parameters, mode switches, or any other metadata
+                that needs to be processed before executing the action.
+        
+        Example:
+            def process_info_before_action(self, info: dict[str, Any] | None) -> None:
+                if info is not None:
+                    if "control_mode" in info:
+                        self.set_control_mode(info["control_mode"])
+                    if "speed_limit" in info:
+                        self.set_speed_limit(info["speed_limit"])
+        
+        Note:
+            The default implementation does nothing. Override in subclasses to add custom behavior.
+        """
+        pass
+
     @abc.abstractmethod
     def send_action(self, action: dict[str, Any]) -> dict[str, Any]:
         """

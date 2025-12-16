@@ -16,7 +16,7 @@
 
 import logging
 import time
-from typing import Any
+from typing import Any, Dict
 
 import numpy as np
 from piper_sdk import C_PiperInterface_V2
@@ -125,7 +125,6 @@ class PiperMotorsBus(MotorsBus):
             # Enable arm and gripper
             self.piper.EnableArm(7)
             self.piper.GripperCtrl(0, 1000, 0x01, 0)
-            
             enable_flag = all(enable_list)
             
             if enable_flag:
@@ -280,7 +279,7 @@ class PiperMotorsBus(MotorsBus):
         
         return joint_dict, xyz_rpy, xyz_wxyz
 
-    def sync_write(self, data_name: str, values: dict[str, Any]) -> None:
+    def sync_write(self, data_name: str, values: dict[str, Any], move_speed: int = DEFAULT_MOVE_SPEED) -> None:
         """
         Write data to motors synchronously.
         
@@ -309,13 +308,13 @@ class PiperMotorsBus(MotorsBus):
             gripper_value = int(self.gripper_max_width * gripper * GRIPPER_M_TO_SDK)
             
             # Send control commands
-            self.piper.ModeCtrl(0x01, 0x01, DEFAULT_MOVE_SPEED, 0x00)
+            self.piper.ModeCtrl(0x01, 0x01, move_speed, 0x00)
             self.piper.JointCtrl(*joints_ctl)
             self.piper.GripperCtrl(gripper_value, 3000, 0x01, 0)
         else:
             raise NotImplementedError(f"Writing '{data_name}' is not implemented for Piper motors")
 
-    def joint_write(self, joints: list[float], gripper_state: float, move_speed: int, cmd_mode: int) -> None:
+    def joint_write(self, joints: list[float], gripper_state: float, move_speed: int = DEFAULT_MOVE_SPEED) -> None:
         """
         Low-level joint control method.
         
@@ -332,7 +331,7 @@ class PiperMotorsBus(MotorsBus):
         gripper_value = int(self.gripper_max_width * gripper_state * GRIPPER_M_TO_SDK)
         self.piper.GripperCtrl(gripper_value, 3000, 0x01, 0)
 
-    def pose_write(self, xyz_rpy: np.ndarray, gripper_state: float, move_speed: int, cmd_mode: int) -> None:
+    def pose_write(self, xyz_rpy: np.ndarray, gripper_state: float, move_speed: int) -> None:
         """
         Low-level pose control method.
         
@@ -347,12 +346,51 @@ class PiperMotorsBus(MotorsBus):
         xyz_rpy[3:] = np.round(xyz_rpy[3:] * POSE_ORIENTATION_DEG_TO_SDK)
         xyz_rpy = xyz_rpy.astype(int).tolist()
         
-        self.piper.ModeCtrl(0x01, 0x00, move_speed, cmd_mode)
+        self.piper.ModeCtrl(0x01, 0x00, move_speed, 0x00)
         self.piper.EndPoseCtrl(*xyz_rpy)
         
         gripper_value = int(self.gripper_max_width * gripper_state * GRIPPER_M_TO_SDK)
         self.piper.GripperCtrl(gripper_value, 3000, 0x01, 0)
     
+    def go_home(self,move_speed: int):
+        self.piper.ModeCtrl(0x01, 0x01, move_speed, 0x00)
+        self.piper.JointCtrl(0, 0, 0, 0, 0, 0)
+        self.piper.GripperCtrl(0, 1000, 0x01, 0)
+    
+    def read(self) -> Dict:
+        """
+        读取机械臂当前状态
+        
+        Returns:
+            Dict: 包含所有关节和夹爪位置的字典
+                - 关节位置单位：弧度
+                - 夹爪位置单位：归一化到 [0, 1]
+        """
+        joint_msg = self.piper.GetArmJointMsgs()
+        joint_state = joint_msg.joint_state
+
+        gripper_msg = self.piper.GetArmGripperMsgs()
+        gripper_state = gripper_msg.gripper_state
+        
+        motor_names = list(self.motors.keys())
+        result = {}
+        
+        joint_positions = [
+            joint_state.joint_1 * JOINT_SDK_TO_RADIAN,
+            joint_state.joint_2 * JOINT_SDK_TO_RADIAN,
+            joint_state.joint_3 * JOINT_SDK_TO_RADIAN,
+            joint_state.joint_4 * JOINT_SDK_TO_RADIAN,
+            joint_state.joint_5 * JOINT_SDK_TO_RADIAN,
+            joint_state.joint_6 * JOINT_SDK_TO_RADIAN,
+            gripper_state.grippers_angle * GRIPPER_SDK_TO_M / self.gripper_max_width,
+        ]
+        
+        for i, name in enumerate(motor_names):
+            if i < len(joint_positions):
+                result[name] = joint_positions[i]
+            
+        return result 
+
     # Abstract methods implementation
     def _assert_protocol_is_compatible(self, instruction_name: str) -> None:
         """Piper SDK handles protocol internally, no compatibility check needed."""

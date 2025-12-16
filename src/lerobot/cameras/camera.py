@@ -115,6 +115,27 @@ class Camera(abc.ABC):
         pass
 
     @abc.abstractmethod
+    def get_latest_frame(self, timeout_ms: float = 100) -> NDArray[Any]:
+        """Get the latest cached frame from the background thread.
+
+        This method automatically starts the background read thread if not already running,
+        and returns the most recent frame without waiting for a new frame event.
+        This is more efficient than async_read for high-frequency polling scenarios.
+
+        Args:
+            timeout_ms: Maximum time to wait for the first frame if thread just started.
+                       Defaults to 100ms.
+
+        Returns:
+            np.ndarray: The latest cached frame as a numpy array.
+
+        Raises:
+            DeviceNotConnectedError: If the camera is not connected.
+            TimeoutError: If no frame is available within timeout (first call only).
+        """
+        pass
+
+    @abc.abstractmethod
     def disconnect(self) -> None:
         """Disconnect from the camera and release resources."""
         pass

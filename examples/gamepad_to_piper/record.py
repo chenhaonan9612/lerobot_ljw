@@ -19,10 +19,11 @@ from lerobot.cameras.realsense.configuration_realsense import RealSenseCameraCon
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.datasets.pipeline_features import aggregate_pipeline_dataset_features, create_initial_features
 from lerobot.datasets.utils import combine_feature_dicts
-from lerobot.processor import RobotAction, RobotObservation, RobotProcessorPipeline
+from lerobot.processor import RobotAction, RobotObservation, RobotProcessorPipeline, make_default_robot_action_processor
 from lerobot.processor.converters import (
     observation_to_transition,
     robot_action_observation_to_transition,
+    robot_action_observation_info_to_transition,
     transition_to_observation,
     transition_to_robot_action,
 )
@@ -38,16 +39,18 @@ from lerobot.processor.piper_processor import (
     ForwardKinematicsJointsToEE,
     InverseKinematicsEEToJoints,
     JointDeltaToAbsolute,
-    PoseDeltaToJoints,
+    JointDeltaToReverseObservationProcessorStep,
 )
 from lerobot.utils.control_utils import init_keyboard_listener
+from lerobot.utils.robot_utils import precise_sleep
 from lerobot.utils.utils import log_say
 from lerobot.utils.visualization_utils import init_rerun
+from lerobot.motors.piper import MOTOR_NAMES, PIPER_SPECS, MOTOR_NAMES_WITH_GRIPPER
 
 NUM_EPISODES = 2
 FPS = 30
-EPISODE_TIME_SEC = 60
-RESET_TIME_SEC = 30
+EPISODE_TIME_SEC = 3600
+RESET_TIME_SEC = 5
 TASK_DESCRIPTION = "pick a bottle of orange juice"
 HF_REPO_ID = "tianqirobotics/Pick_Orange_Juice_Dataset_EEF"
 DATA_DIR = "/home/ljw/lerobot_piper/asset/data/"
@@ -58,7 +61,7 @@ CONTROL_MODE = "joint"  # 可以改为 "pose" 以使用位姿控制
 def main():
     # Create the robot and teleoperator configurations
     camera_config = {
-        "front": OpenCVCameraConfig(index_or_path=6, width=640, height=480, fps=FPS, fourcc="MJPG"),
+        "front": OpenCVCameraConfig(index_or_path="/dev/video6", width=640, height=480, fps=FPS, fourcc="MJPG"),
         "wrist": RealSenseCameraConfig(serial_number_or_name="418222063022", width=640, height=480, fps=FPS)}
     robot_config = PiperRobotConfig(
         port="can0",
@@ -94,8 +97,9 @@ def main():
                     max_gripper_delta=0.05,
                 ),
                 JointDeltaToAbsolute(
-                    motor_names=["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6", "gripper"],
+                    motor_names=MOTOR_NAMES_WITH_GRIPPER,
                     max_delta=0.05,
+                    joint_limits=dict(PIPER_SPECS["joint_limits"],**PIPER_SPECS["gripper_limits"])
                 ),
             ],
             to_transition=robot_action_observation_to_transition,
@@ -103,7 +107,7 @@ def main():
         )
         
         # 关节模式下不需要额外的 EE to joints 转换
-        robot_ee_to_joints_processor = None
+        robot_ee_to_joints_processor =  make_default_robot_action_processor()
         
     else:  # pose 模式
         # Build pipeline to convert gamepad action to EE action
@@ -118,7 +122,7 @@ def main():
                 ),
                 EEDeltaToAbsolute(
                     kinematics=kinematics_solver,
-                    motor_names=["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"],
+                    motor_names=MOTOR_NAMES,
                     use_latched_reference=True,
                 ),
             ],
@@ -131,7 +135,7 @@ def main():
             steps=[
                 InverseKinematicsEEToJoints(
                     kinematics=kinematics_solver,
-                    motor_names=["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"],
+                    motor_names=MOTOR_NAMES,
                 ),
             ],
             to_transition=robot_action_observation_to_transition,
@@ -143,7 +147,7 @@ def main():
         steps=[
             ForwardKinematicsJointsToEE(
                 kinematics=kinematics_solver,
-                motor_names=["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"],
+                motor_names=MOTOR_NAMES,
             )
         ],
         to_transition=observation_to_transition,
@@ -169,6 +173,17 @@ def main():
             use_videos=True,
         )
     ]
+
+    #构建info处理的pipeline
+    robot_info_processor = RobotProcessorPipeline[tuple[RobotAction, RobotObservation, dict], RobotAction](
+                steps=[
+                    JointDeltaToReverseObservationProcessorStep(
+                        motor_names=MOTOR_NAMES_WITH_GRIPPER,
+                        joint_limits=dict(PIPER_SPECS["joint_limits"],**PIPER_SPECS["gripper_limits"])),
+                ],
+            to_transition=robot_action_observation_info_to_transition,
+            to_output=transition_to_robot_action,
+            )
     
     dataset = LeRobotDataset.create(
         repo_id=HF_REPO_ID,
@@ -192,8 +207,19 @@ def main():
         raise ValueError("Robot or teleop is not connected!")
 
     print(f"Starting record loop in {CONTROL_MODE} mode. Use gamepad to teleoperate the robot...")
-    episode_idx = 0
-    while episode_idx < NUM_EPISODES and not events["stop_recording"]:
+    episode_idx = 0  
+    while episode_idx < NUM_EPISODES and not events.get("stop_recording", False):
+        print(f"\n=== Episode {episode_idx + 1}/{NUM_EPISODES} ===")
+        print("Press SPACE to start recording...")
+        
+        # 等待空格键按下
+        events["start_recording"] = False
+        while not events["start_recording"] and not events.get("stop_recording", False):
+            precise_sleep(0.1)
+        
+        if events.get("stop_recording", False):
+            break
+            
         log_say(f"Recording episode {episode_idx + 1} of {NUM_EPISODES}")
 
         # Main record loop
@@ -209,11 +235,15 @@ def main():
             teleop_action_processor=teleop_action_processor,
             robot_action_processor=robot_ee_to_joints_processor,
             robot_observation_processor=robot_joints_to_ee_pose,
+            robot_info_processor=robot_info_processor
         )
 
         # Reset the environment if not stopping or re-recording
         if not events["stop_recording"] and (episode_idx < NUM_EPISODES - 1 or events["rerecord_episode"]):
             log_say("Reset the environment")
+            #每个新的episode重置robot的状态
+            robot.reset()
+            gamepad.reset()
             record_loop(
                 robot=robot,
                 events=events,
@@ -245,7 +275,7 @@ def main():
     listener.stop()
 
     dataset.finalize()
-    dataset.push_to_hub()
+    # dataset.push_to_hub()
 
 
 if __name__ == "__main__":

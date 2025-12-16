@@ -179,3 +179,13 @@ class Teleoperator(abc.ABC):
     def disconnect(self) -> None:
         """Disconnect from the teleoperator and perform any necessary cleanup."""
         pass
+    
+
+    def get_info(self) -> dict:
+        """
+        Retrieve the current info from the telelop device.
+
+        Returns:
+            dict[str, Any]: A flat dictionary representing the telelop device's current info. 
+        """
+        pass
