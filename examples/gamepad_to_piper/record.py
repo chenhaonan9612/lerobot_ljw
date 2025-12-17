@@ -40,6 +40,7 @@ from lerobot.processor.piper_processor import (
     InverseKinematicsEEToJoints,
     JointDeltaToAbsolute,
     JointDeltaToReverseObservationProcessorStep,
+    RobotInfoProcessorStep,
 )
 from lerobot.utils.control_utils import init_keyboard_listener
 from lerobot.utils.robot_utils import precise_sleep
@@ -177,6 +178,7 @@ def main():
     #构建info处理的pipeline
     robot_info_processor = RobotProcessorPipeline[tuple[RobotAction, RobotObservation, dict], RobotAction](
                 steps=[
+                    RobotInfoProcessorStep(robot),
                     JointDeltaToReverseObservationProcessorStep(
                         motor_names=MOTOR_NAMES_WITH_GRIPPER,
                         joint_limits=dict(PIPER_SPECS["joint_limits"],**PIPER_SPECS["gripper_limits"])),

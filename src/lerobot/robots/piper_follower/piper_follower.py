@@ -229,13 +229,14 @@ class PiperFollower(Robot):
         if "movement_speed" in info:
             self.movement_speed = info["movement_speed"]
         
-        if "go_home_triggered" in info:
-            if self.go_home_triggered == False:
-                self.go_home_triggered = info["go_home_triggered"]
-                if self.go_home_triggered:
-                    self.bus.go_home(self.movement_speed)
-            else:
-                self.bus.go_home(self.movement_speed)
+        #go home的逻辑交给ProcessorStep处理。
+        # if "go_home_triggered" in info:
+        #     if self.go_home_triggered == False:
+        #         self.go_home_triggered = info["go_home_triggered"]
+        #         if self.go_home_triggered:
+        #             self.bus.go_home(self.movement_speed)
+        #     else:
+        #         self.bus.go_home(self.movement_speed)
         
 
 
