@@ -644,7 +644,7 @@ class PiperGamepadController(InputController):
         """更新控制器状态（处理事件）"""
         if not self.running:
             return
-        # self.print_state()
+        self.print_state()
         import time
         current_time = time.time()
         
