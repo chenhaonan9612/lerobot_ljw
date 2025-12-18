@@ -41,6 +41,7 @@ from lerobot.processor.piper_processor import (
     JointDeltaToAbsolute,
     JointDeltaToReverseObservationProcessorStep,
     RobotInfoProcessorStep,
+    PoseDeltaToReverseObservationProcessorStep
 )
 from lerobot.utils.control_utils import init_keyboard_listener
 from lerobot.utils.robot_utils import precise_sleep
@@ -56,7 +57,7 @@ TASK_DESCRIPTION = "pick a bottle of orange juice"
 HF_REPO_ID = "tianqirobotics/Pick_Orange_Juice_Dataset_EEF"
 DATA_DIR = "/home/ljw/lerobot_piper/asset/data/"
 # 控制模式: "joint" 或 "pose"
-CONTROL_MODE = "joint"  # 可以改为 "pose" 以使用位姿控制
+CONTROL_MODE = "pose"  # 可以改为 "pose" 以使用位姿控制
 
 
 def main():
@@ -67,7 +68,7 @@ def main():
     robot_config = PiperRobotConfig(
         port="can0",
         cameras=camera_config,
-        max_relative_target=0.05,  # 限制最大相对运动
+        max_relative_target=100.0,  # 限制最大相对运动，暂时设置为100，不限制，DeltaBoundsAndSafety做了限制
     )
     teleop_config = GamepadTeleopConfig(
         use_gripper=True,
@@ -94,8 +95,8 @@ def main():
         ](
             steps=[
                 DeltaBoundsAndSafety(
-                    max_joint_delta=0.05,
-                    max_gripper_delta=0.05,
+                    max_joint_delta=0.1,
+                    max_gripper_delta=0.25,
                 ),
                 JointDeltaToAbsolute(
                     motor_names=MOTOR_NAMES_WITH_GRIPPER,
@@ -109,6 +110,18 @@ def main():
         
         # 关节模式下不需要额外的 EE to joints 转换
         robot_ee_to_joints_processor =  make_default_robot_action_processor()
+
+        #构建info处理的pipeline
+        robot_info_processor_joint = RobotProcessorPipeline[tuple[RobotAction, RobotObservation, dict], RobotAction](
+                steps=[
+                    RobotInfoProcessorStep(robot),
+                    JointDeltaToReverseObservationProcessorStep(
+                        motor_names=MOTOR_NAMES_WITH_GRIPPER,
+                        joint_limits=dict(PIPER_SPECS["joint_limits"],**PIPER_SPECS["gripper_limits"])),
+                ],
+            to_transition=robot_action_observation_info_to_transition,
+            to_output=transition_to_robot_action,
+            )
         
     else:  # pose 模式
         # Build pipeline to convert gamepad action to EE action
@@ -118,13 +131,18 @@ def main():
             steps=[
                 DeltaBoundsAndSafety(
                     max_translation_delta=0.01,
-                    max_rotation_delta=0.1,
-                    max_gripper_delta=0.05,
+                    max_rotation_delta=4,
+                    max_gripper_delta=0.25,
                 ),
                 EEDeltaToAbsolute(
                     kinematics=kinematics_solver,
                     motor_names=MOTOR_NAMES,
-                    use_latched_reference=True,
+                    use_latched_reference=False,
+                ),
+                InverseKinematicsEEToJoints(
+                    kinematics=kinematics_solver,
+                    motor_names=MOTOR_NAMES,
+                    joint_limits=PIPER_SPECS["joint_limits"]
                 ),
             ],
             to_transition=robot_action_observation_to_transition,
@@ -132,16 +150,27 @@ def main():
         )
         
         # Build pipeline to convert EE action to joints action
-        robot_ee_to_joints_processor = RobotProcessorPipeline[tuple[RobotAction, RobotObservation], RobotAction](
-            steps=[
-                InverseKinematicsEEToJoints(
-                    kinematics=kinematics_solver,
-                    motor_names=MOTOR_NAMES,
-                ),
-            ],
-            to_transition=robot_action_observation_to_transition,
+        # robot_ee_to_joints_processor = RobotProcessorPipeline[tuple[RobotAction, RobotObservation], RobotAction](
+        #     steps=[
+        #         InverseKinematicsEEToJoints(
+        #             kinematics=kinematics_solver,
+        #             motor_names=MOTOR_NAMES,
+        #             joint_limits=PIPER_SPECS["joint_limits"]
+        #         ),
+        #     ],
+        #     to_transition=robot_action_observation_to_transition,
+        #     to_output=transition_to_robot_action,
+        # )
+        robot_ee_to_joints_processor = make_default_robot_action_processor()
+        #构建info处理的pipeline
+        robot_info_processor_pose = RobotProcessorPipeline[tuple[RobotAction, RobotObservation, dict], RobotAction](
+                steps=[
+                    RobotInfoProcessorStep(robot),
+                    PoseDeltaToReverseObservationProcessorStep()
+                ],
+            to_transition=robot_action_observation_info_to_transition,
             to_output=transition_to_robot_action,
-        )
+            )
 
     # Build pipeline to convert joint observation to EE observation
     robot_joints_to_ee_pose = RobotProcessorPipeline[RobotObservation, RobotObservation](
@@ -159,8 +188,10 @@ def main():
     # 构建特征字典
     if CONTROL_MODE == "joint":
         teleop_action_processor = gamepad_to_robot_joints_processor
+        robot_info_processor = robot_info_processor_joint
     else:
         teleop_action_processor = gamepad_to_robot_ee_pose_processor
+        robot_info_processor = robot_info_processor_pose
     
     feature_dicts = [
         aggregate_pipeline_dataset_features(
@@ -175,17 +206,7 @@ def main():
         )
     ]
 
-    #构建info处理的pipeline
-    robot_info_processor = RobotProcessorPipeline[tuple[RobotAction, RobotObservation, dict], RobotAction](
-                steps=[
-                    RobotInfoProcessorStep(robot),
-                    JointDeltaToReverseObservationProcessorStep(
-                        motor_names=MOTOR_NAMES_WITH_GRIPPER,
-                        joint_limits=dict(PIPER_SPECS["joint_limits"],**PIPER_SPECS["gripper_limits"])),
-                ],
-            to_transition=robot_action_observation_info_to_transition,
-            to_output=transition_to_robot_action,
-            )
+    
     
     dataset = LeRobotDataset.create(
         repo_id=HF_REPO_ID,
