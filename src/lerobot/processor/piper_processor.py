@@ -54,15 +54,15 @@ class DeltaBoundsAndSafety(RobotActionProcessorStep):
     Attributes:
         max_joint_delta: 最大关节增量（弧度）
         max_translation_delta: 最大平移增量（米）
-        max_rotation_delta: 最大旋转增量（弧度）
+        max_rotation_delta: 最大旋转增量（度）
         max_gripper_delta: 最大夹爪增量（比例）
         _last_deltas: 存储上一次的增量值（用于检测突变）
     """
     
     max_joint_delta: float = 0.1  # 约 5.7 度
     max_translation_delta: float = 0.01  # 10mm
-    max_rotation_delta: float = 0.1  # 约 5.7 度
-    max_gripper_delta: float = 0.1  # 5%
+    max_rotation_delta: float = 1  #度
+    max_gripper_delta: float = 0.1  # 10%
     _last_deltas: dict[str, float] = field(default_factory=dict, init=False, repr=False)
     
     def action(self, action: RobotAction) -> RobotAction:
@@ -100,7 +100,7 @@ class DeltaBoundsAndSafety(RobotActionProcessorStep):
         
         # 处理位姿平移增量
         for axis in ["x", "y", "z"]:
-            key = f"delta_{axis}"
+            key = f"{axis}_delta"
             if key in clipped_action:
                 value = float(clipped_action[key])
                 clipped_value = np.clip(value, -self.max_translation_delta, self.max_translation_delta)
@@ -116,7 +116,7 @@ class DeltaBoundsAndSafety(RobotActionProcessorStep):
         
         # 处理位姿旋转增量
         for axis in ["roll", "pitch", "yaw"]:
-            key = f"delta_{axis}"
+            key = f"{axis}_delta"
             if key in clipped_action:
                 value = float(clipped_action[key])
                 clipped_value = np.clip(value, -self.max_rotation_delta, self.max_rotation_delta)
@@ -170,9 +170,9 @@ class DeltaBoundsAndSafety(RobotActionProcessorStep):
 @ProcessorStepRegistry.register("ee_delta_to_absolute")
 class EEDeltaToAbsolute(ProcessorStep):
     """
-    将相对的末端执行器增量转换为绝对的末端执行器位姿
+    将相对的末端执行器增量转换为绝对的末端执行器位姿,旋转姿态也由度转换为弧度
     
-    该处理器接收相对增量（delta_x, delta_y, delta_z, delta_roll, delta_pitch, delta_yaw），
+    该处理器接收相对增量（x_delta, y_delta, z_delta, roll_delta, pitch_delta, yaw_delta）,
     并将其转换为绝对的末端执行器位姿（ee.x, ee.y, ee.z, ee.roll, ee.pitch, ee.yaw）。
     
     支持两种模式：
@@ -189,7 +189,7 @@ class EEDeltaToAbsolute(ProcessorStep):
     
     kinematics: PiperKinematics | None = None
     motor_names: list[str] = field(default_factory=lambda: MOTOR_NAMES)
-    use_latched_reference: bool = True
+    use_latched_reference: bool = False
     reference_ee_pose: tuple[np.ndarray, np.ndarray] | None = field(default=None, init=False, repr=False)
     _initialized: bool = field(default=False, init=False, repr=False)
     
@@ -203,17 +203,19 @@ class EEDeltaToAbsolute(ProcessorStep):
         Returns:
             更新后的 transition
         """
-        action = transition.get(TransitionKey.ACTION)
-        observation = transition.get(TransitionKey.OBSERVATION)
+        self._current_transition = transition.copy()
+        new_transition = self._current_transition
+        action = new_transition.get(TransitionKey.ACTION)
+        observation = new_transition.get(TransitionKey.OBSERVATION)
         
         if action is None or observation is None:
-            return transition
+            return new_transition
         
         if self.kinematics is None:
             raise ValueError("需要提供运动学求解器")
         
         # 提取当前关节角度
-        current_joints = np.zeros(self.kinematic.robot.joints.num_actuated_joints)
+        current_joints = np.zeros(self.kinematics.robot.joints.num_actuated_joints)
         current_joints[:6] = np.array([
             observation.get(f"{name}.pos", 0.0) for name in self.motor_names
         ])
@@ -227,62 +229,88 @@ class EEDeltaToAbsolute(ProcessorStep):
                 # 首次初始化，锁定当前位姿作为参考
                 self.reference_ee_pose = (current_xyz.copy(), current_wxyz.copy())
                 self._initialized = True
-            ref_xyz, ref_wxyz = self.reference_ee_pose
+            current_position, ref_wxyz = self.reference_ee_pose
         else:
             # 每步使用当前位姿作为参考
-            ref_xyz, ref_wxyz = current_xyz, current_wxyz
+            current_position, ref_wxyz = current_xyz, current_wxyz
         
         # 提取增量
         delta_xyz_local = np.array([
-            action.get("delta_x", 0.0),
-            action.get("delta_y", 0.0),
-            action.get("delta_z", 0.0),
+            action.get("x_delta", 0.0),
+            action.get("y_delta", 0.0),
+            action.get("z_delta", 0.0),
         ])
         delta_rpy_local = np.array([
-            action.get("delta_roll", 0.0),
-            action.get("delta_pitch", 0.0),
-            action.get("delta_yaw", 0.0),
+            action.get("roll_delta", 0.0),
+            action.get("pitch_delta", 0.0),
+            action.get("yaw_delta", 0.0),
         ])
         
-        # 将参考姿态转换为旋转矩阵
-        ref_quat_xyzw = np.array([ref_wxyz[1], ref_wxyz[2], ref_wxyz[3], ref_wxyz[0]])
-        ref_rotation = R.from_quat(ref_quat_xyzw)
+        # 调试日志
+        import logging
+        logger = logging.getLogger(__name__)
+        if np.any(delta_xyz_local) or np.any(delta_rpy_local):
+            logger.debug(f"[EEDeltaToAbsolute] 输入增量: xyz={delta_xyz_local}, rpy={delta_rpy_local}")
+            logger.debug(f"[EEDeltaToAbsolute] 当前位姿: xyz={current_xyz}, wxyz={current_wxyz}")
         
-        # 将局部平移增量转换到世界坐标系
-        delta_xyz_world = ref_rotation.apply(delta_xyz_local)
+        # If there is any input, update inverse kinematics
+        if np.any(delta_xyz_local) or np.any(delta_rpy_local):
+            # 将参考姿态转换为旋转矩阵
+            ref_quat_xyzw = np.array([ref_wxyz[1], ref_wxyz[2], ref_wxyz[3], ref_wxyz[0]])
+            current_orientation = R.from_quat(ref_quat_xyzw)
+            
+            # Calculate new pose (based on end coordinate system)
+            R_local = R.from_euler('xyz', delta_rpy_local, degrees=True)
+            new_orientation = current_orientation * R_local
+
+            # 将局部平移增量转换到世界坐标系
+            delta_xyz_world = current_orientation.apply(delta_xyz_local)
+            
+            # 计算新位置
+            new_position = current_position + delta_xyz_world
+            
+            new_rpy = new_orientation.as_euler('xyz', degrees=False)
+            logger.debug(f"[EEDeltaToAbsolute] 新位姿: xyz={new_position}, rpy_deg={np.degrees(new_rpy)}")
+        else:
+            # 没有输入，保持当前位姿
+            new_position = current_position
+            ref_quat_xyzw = np.array([ref_wxyz[1], ref_wxyz[2], ref_wxyz[3], ref_wxyz[0]])
+            new_rpy = R.from_quat(ref_quat_xyzw).as_euler('xyz', degrees=False)
+        # # 计算新姿态（局部旋转增量）
+        # delta_rotation_local = R.from_euler('xyz', delta_rpy_local, degrees=False)
+        # new_rotation = ref_rotation * delta_rotation_local
         
-        # 计算新位置
-        new_xyz = ref_xyz + delta_xyz_world
-        
-        # 计算新姿态（局部旋转增量）
-        delta_rotation_local = R.from_euler('xyz', delta_rpy_local, degrees=False)
-        new_rotation = ref_rotation * delta_rotation_local
-        
-        # 转换为欧拉角
-        new_rpy = new_rotation.as_euler('xyz', degrees=False)
-        
+        # # 转换为欧拉角
+        # new_rpy = new_rotation.as_euler('xyz', degrees=False)
+
         # 更新动作字典
         updated_action = dict(action)
-        updated_action["ee.x"] = float(new_xyz[0])
-        updated_action["ee.y"] = float(new_xyz[1])
-        updated_action["ee.z"] = float(new_xyz[2])
+        updated_action["ee.x"] = float(new_position[0])
+        updated_action["ee.y"] = float(new_position[1])
+        updated_action["ee.z"] = float(new_position[2])
         updated_action["ee.roll"] = float(new_rpy[0])
         updated_action["ee.pitch"] = float(new_rpy[1])
         updated_action["ee.yaw"] = float(new_rpy[2])
+
+        # 处理夹爪
+        current_gripper = observation.get("gripper.pos", 0.0)
+        gripper_delta = action.get("gripper_delta", 0.0)
+        new_gripper = np.clip(current_gripper + gripper_delta, 0.0, 1.0)
+        updated_action["ee.gripper"] = float(new_gripper)
         
         # 移除原始增量键
-        for key in ["delta_x", "delta_y", "delta_z", "delta_roll", "delta_pitch", "delta_yaw"]:
+        for key in ["x_delta", "y_delta", "z_delta", "roll_delta", "pitch_delta", "yaw_delta", "gripper_delta"]:
             updated_action.pop(key, None)
         
         # 返回更新后的 transition
         return EnvTransition(
-            observation=transition.get(TransitionKey.OBSERVATION),
+            observation=new_transition.get(TransitionKey.OBSERVATION),
             action=updated_action,
-            reward=transition.get(TransitionKey.REWARD),
-            done=transition.get(TransitionKey.DONE),
-            truncated=transition.get(TransitionKey.TRUNCATED),
-            info=transition.get(TransitionKey.INFO),
-            complementary_data=transition.get(TransitionKey.COMPLEMENTARY_DATA),
+            reward=new_transition.get(TransitionKey.REWARD),
+            done=new_transition.get(TransitionKey.DONE),
+            truncated=new_transition.get(TransitionKey.TRUNCATED),
+            info=new_transition.get(TransitionKey.INFO),
+            complementary_data=new_transition.get(TransitionKey.COMPLEMENTARY_DATA),
         )
     
     def reset(self) -> None:
@@ -299,11 +327,11 @@ class EEDeltaToAbsolute(ProcessorStep):
         action_features = features.get(PipelineFeatureType.ACTION, {})
         
         # 移除增量键
-        for key in ["delta_x", "delta_y", "delta_z", "delta_roll", "delta_pitch", "delta_yaw"]:
+        for key in ["x_delta", "y_delta", "z_delta", "roll_delta", "pitch_delta", "yaw_delta", "gripper_delta"]:
             action_features.pop(key, None)
         
         # 添加绝对末端执行器位姿键
-        for key in ["ee.x", "ee.y", "ee.z", "ee.roll", "ee.pitch", "ee.yaw"]:
+        for key in ["ee.x", "ee.y", "ee.z", "ee.roll", "ee.pitch", "ee.yaw", "ee.gripper"]:
             action_features[key] = PolicyFeature(
                 type=FeatureType.ACTION, shape=(1,)
             )
@@ -351,27 +379,28 @@ class JointDeltaToAbsolute(ProcessorStep):
         Returns:
             更新后的 transition
         """
-        from lerobot.processor.core import EnvTransition
-        
+
+        self._current_transition = transition.copy()
+        new_transition = self._current_transition
         # 从 transition 中获取 action 和 observation
-        action = transition.get(TransitionKey.ACTION)
-        observation = transition.get(TransitionKey.OBSERVATION)
+        action = new_transition.get(TransitionKey.ACTION)
+        observation = new_transition.get(TransitionKey.OBSERVATION)
         
         if action is None or observation is None:
-            return transition
+            return new_transition
         
         # 调用原有的 action 方法，但传入 observation
         updated_action = self._process_action(action, observation)
         
         # 返回更新后的 transition
         return EnvTransition(
-            observation=transition.get(TransitionKey.OBSERVATION),
+            observation=new_transition.get(TransitionKey.OBSERVATION),
             action=updated_action,
-            reward=transition.get(TransitionKey.REWARD),
-            done=transition.get(TransitionKey.DONE),
-            truncated=transition.get(TransitionKey.TRUNCATED),
-            info=transition.get(TransitionKey.INFO),
-            complementary_data=transition.get(TransitionKey.COMPLEMENTARY_DATA),
+            reward=new_transition.get(TransitionKey.REWARD),
+            done=new_transition.get(TransitionKey.DONE),
+            truncated=new_transition.get(TransitionKey.TRUNCATED),
+            info=new_transition.get(TransitionKey.INFO),
+            complementary_data=new_transition.get(TransitionKey.COMPLEMENTARY_DATA),
         )
     
     def _process_action(self, action: RobotAction, observation: RobotObservation) -> RobotAction:
@@ -398,7 +427,7 @@ class JointDeltaToAbsolute(ProcessorStep):
             delta = action.get(f"{motor_name}_delta", 0.0)
             
             # 限制增量大小
-            delta = np.clip(delta, -self.max_delta, self.max_delta)
+            # delta = np.clip(delta, -self.max_delta, self.max_delta)
             
             # 计算目标位置
             target_pos = current_pos + delta
@@ -446,6 +475,7 @@ class JointDeltaToAbsolute(ProcessorStep):
 @ProcessorStepRegistry.register("pose_delta_to_joints")
 class PoseDeltaToJoints(RobotActionProcessorStep):
     """
+    TODO:这个方法没有经过验证，暂时不要使用
     将位姿空间增量转换为绝对关节角度（通过 IK）
     
     输入: {delta_x, delta_y, delta_z, delta_roll, delta_pitch, delta_yaw, gripper_delta} + robot_observation
@@ -481,24 +511,26 @@ class PoseDeltaToJoints(RobotActionProcessorStep):
         from lerobot.processor.core import EnvTransition
         
         # 从 transition 中获取 action 和 observation
-        action = transition.get(TransitionKey.ACTION)
-        observation = transition.get(TransitionKey.OBSERVATION)
+        self._current_transition = transition.copy()
+        new_transition = self._current_transition
+        action = new_transition.get(TransitionKey.ACTION)
+        observation = new_transition.get(TransitionKey.OBSERVATION)
         
         if action is None or observation is None:
-            return transition
+            return new_transition
         
         # 调用原有的 action 方法，但传入 observation
         updated_action = self._process_action(action, observation)
         
         # 返回更新后的 transition
         return EnvTransition(
-            observation=transition.get(TransitionKey.OBSERVATION),
+            observation=new_transition.get(TransitionKey.OBSERVATION),
             action=updated_action,
-            reward=transition.get(TransitionKey.REWARD),
-            done=transition.get(TransitionKey.DONE),
-            truncated=transition.get(TransitionKey.TRUNCATED),
-            info=transition.get(TransitionKey.INFO),
-            complementary_data=transition.get(TransitionKey.COMPLEMENTARY_DATA),
+            reward=new_transition.get(TransitionKey.REWARD),
+            done=new_transition.get(TransitionKey.DONE),
+            truncated=new_transition.get(TransitionKey.TRUNCATED),
+            info=new_transition.get(TransitionKey.INFO),
+            complementary_data=new_transition.get(TransitionKey.COMPLEMENTARY_DATA),
         )
     
     def _process_action(self, action: RobotAction, observation: RobotObservation) -> RobotAction:
@@ -629,18 +661,20 @@ class InverseKinematicsEEToJoints(ProcessorStep):
     """
     将绝对的末端执行器位姿转换为关节角度（通过 IK）
     
-    输入: {ee.x, ee.y, ee.z, ee.roll, ee.pitch, ee.yaw, gripper_delta} + robot_observation
+    输入: {ee.x, ee.y, ee.z, ee.roll, ee.pitch, ee.yaw, ee.gripper} + robot_observation
     输出: {joint_1.pos, ..., joint_6.pos, gripper.pos}
     
     Attributes:
         kinematics: 运动学求解器
         motor_names: 关节名称列表（不包括夹爪）
         joint_limits: 关节限位字典
+        _last_successful_joints: 上次成功的 IK 解（内部状态）
     """
     
     kinematics: PiperKinematics | None = None
     motor_names: list[str] = field(default_factory=lambda: MOTOR_NAMES)
     joint_limits: dict[str, tuple[float, float]] = field(default_factory=dict)
+    _last_successful_joints: np.ndarray | None = field(default=None, init=False, repr=False)
     
     def __call__(self, transition: EnvTransition) -> EnvTransition:
         """
@@ -652,11 +686,13 @@ class InverseKinematicsEEToJoints(ProcessorStep):
         Returns:
             更新后的 transition
         """
-        action = transition.get(TransitionKey.ACTION)
-        observation = transition.get(TransitionKey.OBSERVATION)
+        self._current_transition = transition.copy()
+        new_transition = self._current_transition
+        action = new_transition.get(TransitionKey.ACTION)
+        observation = new_transition.get(TransitionKey.OBSERVATION)
         
         if action is None or observation is None:
-            return transition
+            return new_transition
         
         if self.kinematics is None:
             raise ValueError("需要提供运动学求解器")
@@ -678,18 +714,48 @@ class InverseKinematicsEEToJoints(ProcessorStep):
         target_quat_xyzw = target_rotation.as_quat()
         target_wxyz = np.array([target_quat_xyzw[3], target_quat_xyzw[0], target_quat_xyzw[1], target_quat_xyzw[2]])
         
-        # 提取当前关节角度作为初始猜测
+        # 提取当前关节角度
         current_joints = np.array([
             observation.get(f"{name}.pos", 0.0) for name in self.motor_names
         ])
         
+        # 选择初始猜测：优先使用上次成功的解（类似旧代码的 self.joint_angles）
+        if self._last_successful_joints is not None:
+            initial_guess_6 = self._last_successful_joints
+        else:
+            initial_guess_6 = current_joints
+        
+        # 扩展到完整关节数组（Piper 有 8 个执行器关节：6 个臂 + 2 个夹爪）
+        num_joints = self.kinematics.robot.joints.num_actuated_joints
+        initial_guess = np.zeros(num_joints)
+        initial_guess[:6] = initial_guess_6
+        
         # 求解 IK
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.debug(f"[IK] 目标位姿: xyz={target_xyz}, wxyz={target_wxyz}")
+        logger.debug(f"[IK] 目标欧拉角 (度): {np.degrees(target_rpy)}")
+        logger.debug(f"[IK] 初始猜测 6DOF (度): {np.degrees(initial_guess_6)}")
+        logger.debug(f"[IK] 初始猜测 {num_joints}DOF (度): {np.degrees(initial_guess)}")
+        logger.debug(f"[IK] 当前观测 (度): {np.degrees(current_joints)}")
+        
         try:
-            new_joints = self.kinematics.get_joints_from_ee_pose(
+            logger.debug(f"[IK] 开始求解...")
+            new_joints_full = self.kinematics.get_joints_from_ee_pose(
                 target_xyz,
                 target_wxyz,
-                initial_guess=current_joints,
+                initial_guess=initial_guess,
             )
+            
+            # 只取前 6 个关节（机械臂）
+            new_joints = new_joints_full[:6]
+            
+            logger.info(f"[IK] ✓ 求解成功: 关节角度 (度) = {np.degrees(new_joints)}")
+            
+            # 验证 FK（使用完整关节数组）
+            verify_xyz, verify_wxyz = self.kinematics.get_ee_pose_from_joints(new_joints_full)
+            pos_error = np.linalg.norm(verify_xyz - target_xyz)
+            logger.debug(f"[IK] FK 验证: 位置误差 = {pos_error*1000:.2f}mm")
             
             # 应用关节限位
             for i, motor_name in enumerate(self.motor_names):
@@ -697,29 +763,40 @@ class InverseKinematicsEEToJoints(ProcessorStep):
                     min_limit, max_limit = self.joint_limits[motor_name]
                     new_joints[i] = np.clip(new_joints[i], min_limit, max_limit)
             
+            # ⭐ 关键：保存成功的解（模拟旧代码的 self.joint_angles 更新）
+            self._last_successful_joints = new_joints.copy()
+            
         except Exception as e:
-            # IK 失败，保持当前关节角度
-            print(f"IK 求解失败: {e}，保持当前关节角度")
-            new_joints = current_joints
+            # IK 失败，使用上次成功的解或当前观测
+            import traceback
+            logger.error(f"[IK] ✗ 求解失败: {type(e).__name__}: {str(e)}")
+            logger.debug(f"[IK] 异常详情:\n{traceback.format_exc()}")
+            
+            if self._last_successful_joints is not None:
+                logger.warning(f"[IK] 使用上次成功的解: {np.degrees(self._last_successful_joints)}")
+                new_joints = self._last_successful_joints
+            else:
+                logger.warning(f"[IK] 使用当前观测: {np.degrees(current_joints)}")
+                new_joints = current_joints
         
         # 构建动作字典
         updated_action = {f"{name}.pos": float(new_joints[i]) for i, name in enumerate(self.motor_names)}
         
         # 处理夹爪
-        current_gripper = observation.get("gripper.pos", 0.0)
-        gripper_delta = action.get("gripper_delta", 0.0)
-        new_gripper = np.clip(current_gripper + gripper_delta, 0.0, 1.0)
-        updated_action["gripper.pos"] = float(new_gripper)
+        updated_action["gripper.pos"] = action.get("ee.gripper", 0.0)
         
+        #把之前的末端的action也保留
+        updated_action.update(action)
+
         # 返回更新后的 transition
         return EnvTransition(
-            observation=transition.get(TransitionKey.OBSERVATION),
+            observation=new_transition.get(TransitionKey.OBSERVATION),
             action=updated_action,
-            reward=transition.get(TransitionKey.REWARD),
-            done=transition.get(TransitionKey.DONE),
-            truncated=transition.get(TransitionKey.TRUNCATED),
-            info=transition.get(TransitionKey.INFO),
-            complementary_data=transition.get(TransitionKey.COMPLEMENTARY_DATA),
+            reward=new_transition.get(TransitionKey.REWARD),
+            done=new_transition.get(TransitionKey.DONE),
+            truncated=new_transition.get(TransitionKey.TRUNCATED),
+            info=new_transition.get(TransitionKey.INFO),
+            complementary_data=new_transition.get(TransitionKey.COMPLEMENTARY_DATA),
         )
     
     def transform_features(
@@ -730,9 +807,9 @@ class InverseKinematicsEEToJoints(ProcessorStep):
         """
         action_features = features.get(PipelineFeatureType.ACTION, {})
         
-        # 移除末端执行器位姿键
-        for key in ["ee.x", "ee.y", "ee.z", "ee.roll", "ee.pitch", "ee.yaw"]:
-            action_features.pop(key, None)
+        # # 移除末端执行器位姿键
+        # for key in ["ee.x", "ee.y", "ee.z", "ee.roll", "ee.pitch", "ee.yaw", "ee.gripper"]:
+        #     action_features.pop(key, None)
         
         # 添加关节位置键
         for motor_name in self.motor_names:
@@ -745,6 +822,10 @@ class InverseKinematicsEEToJoints(ProcessorStep):
         
         features[PipelineFeatureType.ACTION] = action_features
         return features
+    
+    def reset(self) -> None:
+        """重置内部状态"""
+        self._last_successful_joints = None
     
     def get_config(self) -> dict[str, Any]:
         """返回配置"""
@@ -814,14 +895,14 @@ class ForwardKinematicsJointsToEE(ObservationProcessorStep):
         observation_with_pose["ee.gripper"] = float(gripper)
         
         # xyz_wxyz: x, y, z, qw, qx, qy, qz, gripper
-        observation_with_pose["ee.pos_x_quat"] = float(xyz[0])
-        observation_with_pose["ee.pos_y_quat"] = float(xyz[1])
-        observation_with_pose["ee.pos_z_quat"] = float(xyz[2])
+        observation_with_pose["ee.quat_pos_x"] = float(xyz[0])
+        observation_with_pose["ee.quat_pos_y"] = float(xyz[1])
+        observation_with_pose["ee.quat_pos_z"] = float(xyz[2])
         observation_with_pose["ee.quat_w"] = float(wxyz[0])
         observation_with_pose["ee.quat_x"] = float(wxyz[1])
         observation_with_pose["ee.quat_y"] = float(wxyz[2])
         observation_with_pose["ee.quat_z"] = float(wxyz[3])
-        observation_with_pose["ee.gripper_quat"] = float(gripper)
+        observation_with_pose["ee.quat_gripper"] = float(gripper)
         
         return observation_with_pose
     
@@ -843,14 +924,14 @@ class ForwardKinematicsJointsToEE(ObservationProcessorStep):
         obs_features["ee.gripper"] = PolicyFeature(type=FeatureType.STATE, shape=(1,))
         
         # 添加 xyz_wxyz 特征（展开为单独的标量）
-        obs_features["ee.pos_x_quat"] = PolicyFeature(type=FeatureType.STATE, shape=(1,))
-        obs_features["ee.pos_y_quat"] = PolicyFeature(type=FeatureType.STATE, shape=(1,))
-        obs_features["ee.pos_z_quat"] = PolicyFeature(type=FeatureType.STATE, shape=(1,))
+        obs_features["ee.quat_pos_x"] = PolicyFeature(type=FeatureType.STATE, shape=(1,))
+        obs_features["ee.quat_pos_y"] = PolicyFeature(type=FeatureType.STATE, shape=(1,))
+        obs_features["ee.quat_pos_z"] = PolicyFeature(type=FeatureType.STATE, shape=(1,))
         obs_features["ee.quat_w"] = PolicyFeature(type=FeatureType.STATE, shape=(1,))
         obs_features["ee.quat_x"] = PolicyFeature(type=FeatureType.STATE, shape=(1,))
         obs_features["ee.quat_y"] = PolicyFeature(type=FeatureType.STATE, shape=(1,))
         obs_features["ee.quat_z"] = PolicyFeature(type=FeatureType.STATE, shape=(1,))
-        obs_features["ee.gripper_quat"] = PolicyFeature(type=FeatureType.STATE, shape=(1,))
+        obs_features["ee.quat_gripper"] = PolicyFeature(type=FeatureType.STATE, shape=(1,))
         
         features[PipelineFeatureType.OBSERVATION] = obs_features
         return features
@@ -930,11 +1011,12 @@ class RobotInfoProcessorStep(InfoProcessorStep):
         self, features: dict[PipelineFeatureType, dict[str, PolicyFeature]]
     ) -> dict[PipelineFeatureType, dict[str, PolicyFeature]]:
         return features
+
 @dataclass
 @ProcessorStepRegistry.register("joint_delta_to_reverse_observation")
 class JointDeltaToReverseObservationProcessorStep(ProcessorStep):
     """
-    将关节空间增量转换为绝对关节角度
+    将“关节空间增量的值”赋值为“应用关节限位后的观察值的相反值”，实现慢慢的往零点移动
     
     输入: {joint_1_delta, ..., joint_6_delta, gripper_delta} + robot_observation + info
     输出: {joint_1_delta, ..., joint_6_delta, gripper_delta}
@@ -943,7 +1025,6 @@ class JointDeltaToReverseObservationProcessorStep(ProcessorStep):
         motor_names: 电机名称列表
         max_delta: 最大增量限制（弧度，安全保护）
         joint_limits: 关节限位字典
-        robot_observation: 当前机器人观测（用于获取当前位置）
     """
     
     motor_names: list[str] = field(default_factory=lambda: [
@@ -962,28 +1043,30 @@ class JointDeltaToReverseObservationProcessorStep(ProcessorStep):
         Returns:
             更新后的 transition
         """
-        info = transition.get(TransitionKey.INFO)
-        updated_action = transition.get(TransitionKey.ACTION)
+        self._current_transition = transition.copy()
+        new_transition = self._current_transition
+        info = new_transition.get(TransitionKey.INFO)
+        updated_action = new_transition.get(TransitionKey.ACTION)
         if info.get("go_home_triggered",False):
             # 从 transition 中获取 action 和 observation
-            action = transition.get(TransitionKey.ACTION)
-            observation = transition.get(TransitionKey.OBSERVATION)
+            action = new_transition.get(TransitionKey.ACTION)
+            observation = new_transition.get(TransitionKey.OBSERVATION)
             
             if action is None or observation is None:
-                return transition
+                return new_transition
             
             # 调用原有的 action 方法，但传入 observation
             updated_action = self._process_action(action, observation)
         
         # 返回更新后的 transition
         return EnvTransition(
-            observation=transition.get(TransitionKey.OBSERVATION),
+            observation=new_transition.get(TransitionKey.OBSERVATION),
             action=updated_action,
-            reward=transition.get(TransitionKey.REWARD),
-            done=transition.get(TransitionKey.DONE),
-            truncated=transition.get(TransitionKey.TRUNCATED),
-            info=transition.get(TransitionKey.INFO),
-            complementary_data=transition.get(TransitionKey.COMPLEMENTARY_DATA),
+            reward=new_transition.get(TransitionKey.REWARD),
+            done=new_transition.get(TransitionKey.DONE),
+            truncated=new_transition.get(TransitionKey.TRUNCATED),
+            info=new_transition.get(TransitionKey.INFO),
+            complementary_data=new_transition.get(TransitionKey.COMPLEMENTARY_DATA),
         )
     
     def _process_action(self, action: RobotAction, observation: RobotObservation) -> RobotAction:
@@ -1035,3 +1118,137 @@ class JointDeltaToReverseObservationProcessorStep(ProcessorStep):
     ) -> dict[PipelineFeatureType, dict[str, PolicyFeature]]:
         return features
     
+@dataclass
+@ProcessorStepRegistry.register("pose_delta_to_reverse_observation")
+class PoseDeltaToReverseObservationProcessorStep(ProcessorStep):
+    """
+    BUG:用末端位姿来反推轨迹，在实际操作中，反推的轨迹有问题，暂时没找到问题
+    将“末端位姿增量的值”赋值为“末端位姿限位后的观察值的相反值”，实现慢慢的往零点移动
+    
+    输入: {x_delta, y_delta, z_delta, roll_delta, pitch_delta, yaw_delta, gripper_delta} + robot_observation + info
+    输出: {x_delta, y_delta, z_delta, roll_delta, pitch_delta, yaw_delta, gripper_delta}
+    
+    Attributes:
+        pose_names: 末端位姿名称列表
+        max_translation_delta: 最大平移增量（米）
+        max_rotation_delta: 最大旋转增量（度）
+        max_gripper_delta: 最大夹爪增量
+        zero_pose: 零点对应的 x,y,z,roll,pitch,yaw,gripper（位置单位：米，旋转单位：弧度）
+    """
+    pose_names: list[str] = field(default_factory=lambda: [
+        "pos_x", "pos_y", "pos_z", "rot_roll", "rot_pitch", "rot_yaw", "gripper"
+    ])
+    max_translation_delta: float = 0.01  # 10mm
+    max_rotation_delta: float = 5.0  # 5度
+    max_gripper_delta: float = 0.25  # 25%
+    zero_pose: list[float] = field(default_factory=lambda: [
+        0.056,          # pos_x = 5.6cm (前方安全距离)
+        0.0,           # pos_y = 0 (中心)
+        0.213,          # pos_z = 21.3cm (较低的安全高度)
+        0.0,           # rot_roll = 0° (水平)
+        1.483,           # rot_pitch = 0° (水平，不是垂直！)
+        0.0,           # rot_yaw = 0° (正前方)
+        0.0            # gripper = 闭合
+    ])
+    
+    def __call__(self, transition: "EnvTransition") -> "EnvTransition":
+        """
+        处理 transition，从观测中获取当前关节位置，并将增量转换为绝对值
+        
+        Args:
+            transition: 包含 action 和 observation 的 EnvTransition
+            
+        Returns:
+            更新后的 transition
+        """
+        self._current_transition = transition.copy()
+        new_transition = self._current_transition
+        info = new_transition.get(TransitionKey.INFO)
+        updated_action = new_transition.get(TransitionKey.ACTION)
+        if info.get("go_home_triggered",False):
+            # 从 transition 中获取 action 和 observation
+            action = new_transition.get(TransitionKey.ACTION)
+            observation = new_transition.get(TransitionKey.OBSERVATION)
+            
+            if action is None or observation is None:
+                return new_transition
+            
+            # 调用原有的 action 方法，但传入 observation
+            updated_action = self._process_action(action, observation)
+        
+        # 返回更新后的 transition
+        return EnvTransition(
+            observation=new_transition.get(TransitionKey.OBSERVATION),
+            action=updated_action,
+            reward=new_transition.get(TransitionKey.REWARD),
+            done=new_transition.get(TransitionKey.DONE),
+            truncated=new_transition.get(TransitionKey.TRUNCATED),
+            info=new_transition.get(TransitionKey.INFO),
+            complementary_data=new_transition.get(TransitionKey.COMPLEMENTARY_DATA),
+        )
+    
+    def _process_action(self, action: RobotAction, observation: RobotObservation) -> RobotAction:
+        """
+        将增量转换为绝对值
+        
+        Args:
+            action: 增量动作字典
+            observation: 当前机器人观测
+            
+        Returns:
+            绝对动作字典
+        """
+        if not isinstance(action, dict):
+            return action
+        
+        absolute_action = {}
+        
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.debug("[PoseDeltaToReverse] 开始计算回零增量")
+        
+        for index, pose_name in enumerate(self.pose_names):
+            # 获取当前值
+            current_pos = observation.get(f"ee.{pose_name}", 0.0)
+            
+            # 计算到零点的增量
+            delta = self.zero_pose[index] - current_pos
+            
+            logger.debug(f"[PoseDeltaToReverse] {pose_name}: 当前={current_pos:.6f}, 目标={self.zero_pose[index]:.6f}, 原始增量={delta:.6f}")
+            
+            # 根据类型选择合适的限制
+            if pose_name.startswith("pos_"):
+                # 位置增量（米）
+                max_delta = self.max_translation_delta
+            elif pose_name.startswith("rot_"):
+                # 旋转增量：观测值是弧度，但输出需要度
+                delta = np.degrees(delta)  # 转换为度
+                max_delta = self.max_rotation_delta
+            elif pose_name == "gripper":
+                # 夹爪增量
+                max_delta = self.max_gripper_delta
+            else:
+                max_delta = 0.1  # 默认值
+            
+            # 限制增量大小
+            delta_clipped = np.clip(delta, -max_delta, max_delta)
+            
+            # 提取输出键名
+            if pose_name == "gripper":
+                name = "gripper"
+            else:
+                name = pose_name.split("_")[1]  # pos_x -> x, rot_roll -> roll
+            
+            absolute_action[f"{name}_delta"] = float(delta_clipped)
+            
+            logger.debug(f"[PoseDeltaToReverse] {pose_name} -> {name}_delta: {delta:.6f} -> {delta_clipped:.6f} (限制±{max_delta})")
+        
+        logger.info(f"[PoseDeltaToReverse] 输出增量: {absolute_action}")
+        
+        return absolute_action
+        
+    
+    def transform_features(
+        self, features: dict[PipelineFeatureType, dict[str, PolicyFeature]]
+    ) -> dict[PipelineFeatureType, dict[str, PolicyFeature]]:
+        return features

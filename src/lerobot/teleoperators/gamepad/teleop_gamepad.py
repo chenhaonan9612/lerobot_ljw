@@ -85,14 +85,14 @@ class GamepadTeleop(Teleoperator):
         else:  # pose 模式
             if self.config.use_gripper:
                 return {
-                    "delta_x": float, "delta_y": float, "delta_z": float,
-                    "delta_roll": float, "delta_pitch": float, "delta_yaw": float,
+                    "x_delta": float, "y_delta": float, "z_delta": float,
+                    "roll_delta": float, "pitch_delta": float, "yaw_delta": float,
                     "gripper_delta": float,
                 }
             else:
                 return {
-                    "delta_x": float, "delta_y": float, "delta_z": float,
-                    "delta_roll": float, "delta_pitch": float, "delta_yaw": float,
+                    "x_delta": float, "y_delta": float, "z_delta": float,
+                    "roll_delta": float, "pitch_delta": float, "yaw_delta": float,
                 }
 
     @property

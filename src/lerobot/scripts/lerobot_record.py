@@ -327,7 +327,7 @@ def record_loop(
             #Get current info,仅仅适用于piper机械臂，当按“Y”时，要实现机械臂回零
             if "robot_info_processor" in kwargs:
                 info = teleop.get_info()
-                act = kwargs["robot_info_processor"]((act, obs, info))
+                act = kwargs["robot_info_processor"]((act, obs_processed, info))
             # Applies a pipeline to the raw teleop action, default is IdentityProcessor
             act_processed_teleop = teleop_action_processor((act, obs))
 

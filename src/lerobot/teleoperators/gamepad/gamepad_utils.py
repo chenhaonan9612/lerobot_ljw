@@ -19,7 +19,7 @@ import logging
 import numpy as np
 from typing import Any
 from ..utils import TeleopEvents
-
+import time
 try:
     import pygame
 except ImportError:
@@ -497,19 +497,21 @@ class PiperGamepadController(InputController):
     
     def __init__(
         self,
-        joint_delta_step: float = 0.00872665 *10,  # 约 0.5 度
-        translation_delta_step: float = 0.001,  # 1mm
-        rotation_delta_step: float = 0.00872665,  # 约 0.5 度
-        gripper_delta_step: float = 0.05,  # 5% 步长
+        joint_delta_step: float = 0.00872665 *10,  # 弧度，步长对应5度
+        translation_delta_step: float = 0.003,  # 3mm
+        rotation_delta_step: float = 3 ,  # 3 度（注意：EEDeltaToAbsolute 使用 degrees=True）
+        gripper_delta_step: float = 0.25,  # 25% 步长
         control_mode: str = "joint",
+        deadzone: float = 0.1,  # 摇杆死区，防止漂移
     ):
         """
         Args:
             joint_delta_step: 关节角度增量步长（弧度）
             translation_delta_step: 平移增量步长（米）
-            rotation_delta_step: 旋转增量步长（弧度）
+            rotation_delta_step: 旋转增量步长（度，因为 EEDeltaToAbsolute 使用 degrees=True）
             gripper_delta_step: 夹爪增量步长（比例）
             control_mode: 控制模式 ("joint" 或 "pose")
+            deadzone: 摇杆死区阈值（0-1），低于此值的输入被忽略
         """
         if pygame is None:
             raise ImportError("pygame is required. Install it with: pip install pygame")
@@ -523,6 +525,7 @@ class PiperGamepadController(InputController):
         )
         
         self.control_mode = control_mode
+        self.deadzone = deadzone
         
         # 速度倍率控制
         self.speed_factors = [0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0]
@@ -644,8 +647,8 @@ class PiperGamepadController(InputController):
         """更新控制器状态（处理事件）"""
         if not self.running:
             return
-        self.print_state()
-        import time
+        # self.print_state()
+        
         current_time = time.time()
         
         for event in pygame.event.get():
@@ -701,15 +704,15 @@ class PiperGamepadController(InputController):
         Returns:
             dict: 增量字典，根据控制模式包含不同的键：
                 - 关节模式: {joint_1_delta, ..., joint_6_delta, gripper_delta}
-                - 位姿模式: {delta_x, delta_y, delta_z, delta_roll, delta_pitch, delta_yaw, gripper_delta}
+                - 位姿模式: {x_delta, y_delta, z_delta, roll_delta, pitch_delta, yaw_delta, gripper_delta}
         """
         if not self.running or self.joystick is None:
             if self.control_mode == "joint":
                 return {f"joint_{i+1}_delta": 0.0 for i in range(6)}
             else:
                 return {
-                    "delta_x": 0.0, "delta_y": 0.0, "delta_z": 0.0,
-                    "delta_roll": 0.0, "delta_pitch": 0.0, "delta_yaw": 0.0,
+                    "x_delta": 0.0, "y_delta": 0.0, "z_delta": 0.0,
+                    "roll_delta": 0.0, "pitch_delta": 0.0, "yaw_delta": 0.0,
                 }
         
         speed_factor = self.speed_factors[self.speed_factor_index]
@@ -748,7 +751,7 @@ class PiperGamepadController(InputController):
         """
         获取位姿空间增量
         
-        返回格式: {delta_x, delta_y, delta_z, delta_roll, delta_pitch, delta_yaw}
+        返回格式: {x_delta, y_delta, z_delta, roll_delta, pitch_delta, yaw_delta}
         
         增量是在局部坐标系（末端执行器坐标系）中定义的。
         """
@@ -761,12 +764,12 @@ class PiperGamepadController(InputController):
         
         # 计算位姿增量（局部坐标系）
         deltas = {
-            "delta_x": left_y * self.translation_delta_step * speed_factor,  # 前后
-            "delta_y": -left_x * self.translation_delta_step * speed_factor,  # 左右
-            "delta_z": -right_y * self.translation_delta_step * speed_factor,  # 上下
-            "delta_roll": hat[0] * self.rotation_delta_step * speed_factor,  # 滚转
-            "delta_pitch": -hat[1] * self.rotation_delta_step * speed_factor,  # 俯仰
-            "delta_yaw": right_x * self.rotation_delta_step * speed_factor,  # 偏航
+            "x_delta": left_y * self.translation_delta_step * speed_factor,  # 前后
+            "y_delta": -left_x * self.translation_delta_step * speed_factor,  # 左右
+            "z_delta": -right_y * self.translation_delta_step * speed_factor,  # 上下
+            "roll_delta": hat[0] * self.rotation_delta_step * speed_factor,  # 滚转
+            "pitch_delta": -hat[1] * self.rotation_delta_step * speed_factor,  # 俯仰
+            "yaw_delta": right_x * self.rotation_delta_step * speed_factor,  # 偏航
         }
         
         return deltas
@@ -795,28 +798,32 @@ class PiperGamepadController(InputController):
             self.gripper_initialized = True
             return 0.0
 
-        gripper_delta = 0.0
+        delta = 0.0
         
         # 处理左扳机（闭合夹爪）
         if left_trigger > 0:
             # 正常减小
             delta = -left_trigger * self.gripper_delta_step * speed_factor
-            new_state = max(0, self.gripper_state + delta)
-            gripper_delta = new_state - self.gripper_state
-            self.gripper_state = new_state
+            # new_state = max(0, self.gripper_state + delta)
+            # gripper_delta = new_state - self.gripper_state
+            self.gripper_state += delta
 
         # 处理右扳机（打开夹爪）
         if right_trigger > 0:
             # 正常增加（前提是没有用左扳机跳跃过）
             delta = right_trigger * self.gripper_delta_step * speed_factor
-            new_state = min(5, self.gripper_state + delta)
-            gripper_delta = new_state - self.gripper_state
-            self.gripper_state = new_state
+            # new_state = min(10, self.gripper_state + delta)
+            # gripper_delta = new_state - self.gripper_state
+            self.gripper_state += delta
 
-        return gripper_delta
+        return delta
+    
+    def _apply_deadzone(self, value: float) -> float:
+        """应用死区过滤"""
+        return value if abs(value) > self.deadzone else 0.0
     
     def _get_axis_value(self, axis_name: str) -> float:
-        """获取轴值"""
+        """获取轴值（应用死区）"""
         if axis_name not in self.axis_map:
             return 0.0
         
@@ -829,6 +836,10 @@ class PiperGamepadController(InputController):
         # 扳机范围转换 [-1, 1] -> [0, 1]
         if axis_name in ['left_trigger', 'right_trigger']:
             return (value + 1) / 2
+        
+        # 应用死区（扳机不需要死区）
+        if axis_name not in ['left_trigger', 'right_trigger']:
+            value = self._apply_deadzone(value)
         
         return value
     
