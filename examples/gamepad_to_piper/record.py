@@ -41,29 +41,31 @@ from lerobot.processor.piper_processor import (
     JointDeltaToAbsolute,
     JointDeltaToReverseObservationProcessorStep,
     RobotInfoProcessorStep,
-    PoseDeltaToReverseObservationProcessorStep
+    PoseDeltaToReverseObservationProcessorStep,
+    PoseDeltaToReverseObservationLocalProcessorStep
 )
 from lerobot.utils.control_utils import init_keyboard_listener
 from lerobot.utils.robot_utils import precise_sleep
-from lerobot.utils.utils import log_say
+from lerobot.utils.utils import log_say, init_logging
 from lerobot.utils.visualization_utils import init_rerun
 from lerobot.motors.piper import MOTOR_NAMES, PIPER_SPECS, MOTOR_NAMES_WITH_GRIPPER
 
-NUM_EPISODES = 2
+NUM_EPISODES = 20
 FPS = 30
 EPISODE_TIME_SEC = 3600
 RESET_TIME_SEC = 5
 TASK_DESCRIPTION = "pick a bottle of orange juice"
 HF_REPO_ID = "tianqirobotics/Pick_Orange_Juice_Dataset_EEF"
-DATA_DIR = "/home/ljw/lerobot_piper/asset/data/"
+DATA_DIR = "/home/ljw/projects/lerobotpiper/asset/data/"
 # 控制模式: "joint" 或 "pose"
 CONTROL_MODE = "pose"  # 可以改为 "pose" 以使用位姿控制
 
 
 def main():
+    init_logging()
     # Create the robot and teleoperator configurations
     camera_config = {
-        "front": OpenCVCameraConfig(index_or_path="/dev/video6", width=640, height=480, fps=FPS, fourcc="MJPG"),
+        "front": OpenCVCameraConfig(index_or_path="/dev/video8", width=640, height=480, fps=FPS),
         "wrist": RealSenseCameraConfig(serial_number_or_name="418222063022", width=640, height=480, fps=FPS)}
     robot_config = PiperRobotConfig(
         port="can0",
@@ -166,7 +168,7 @@ def main():
         robot_info_processor_pose = RobotProcessorPipeline[tuple[RobotAction, RobotObservation, dict], RobotAction](
                 steps=[
                     RobotInfoProcessorStep(robot),
-                    PoseDeltaToReverseObservationProcessorStep()
+                    PoseDeltaToReverseObservationLocalProcessorStep(teleop=gamepad)
                 ],
             to_transition=robot_action_observation_info_to_transition,
             to_output=transition_to_robot_action,
@@ -222,7 +224,7 @@ def main():
     robot.connect()
     gamepad.connect()
 
-    # Initialize the keyboard listener and rerun visualization
+    # Initialize the keyboard listener and rerun visualization 
     listener, events = init_keyboard_listener()
     init_rerun(session_name="gamepad_piper_record")
 
@@ -265,6 +267,9 @@ def main():
         if not events["stop_recording"] and (episode_idx < NUM_EPISODES - 1 or events["rerecord_episode"]):
             log_say("Reset the environment")
             #每个新的episode重置robot的状态
+            #TODO:夹商品的场景中，当前episode成功后，夹爪不会先张开，后关闭。而是一直张开，会影响下一次episode的开始的夹爪的observation
+            robot.open_gripper()
+            precise_sleep(10)
             robot.reset()
             gamepad.reset()
             record_loop(

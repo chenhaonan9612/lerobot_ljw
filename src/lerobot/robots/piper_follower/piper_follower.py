@@ -99,6 +99,9 @@ class PiperFollower(Robot):
         self.bus.go_home(self.movement_speed)
         self.go_home_triggered=False
         self.movement_speed=90
+    
+    def open_gripper(self) -> None:
+        self.bus.sync_write("Goal_Position", {"gripper": 1}, 100)
 
     def connect(self, calibrate: bool = True) -> None:
         """
