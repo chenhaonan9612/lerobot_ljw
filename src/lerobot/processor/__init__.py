@@ -79,7 +79,8 @@ from .piper_processor import (
     PoseDeltaToJoints,
     RobotInfoProcessorStep,
     JointDeltaToReverseObservationProcessorStep,
-    PoseDeltaToReverseObservationProcessorStep
+    PoseDeltaToReverseObservationProcessorStep,
+    PoseDeltaToReverseObservationLocalProcessorStep
 )
 from .policy_robot_bridge import (
     PolicyActionToRobotActionProcessorStep,
@@ -151,4 +152,5 @@ __all__ = [
     "JointDeltaToReverseObservationProcessorStep",
     "PoseDeltaToReverseObservationProcessorStep",
     "RobotInfoProcessorStep",
+    "PoseDeltaToReverseObservationLocalProcessorStep",
 ]

@@ -302,14 +302,15 @@ class PiperMotorsBus(MotorsBus):
                         gripper = values[name]
                     else:
                         joints.append(values[name])
-            
+            if len(joints) == 6:
+                # Convert to SDK units using constants from tables
+                joints_ctl = np.round(np.array(joints[:6]) * JOINT_RADIAN_TO_SDK).astype(int).tolist()
+                # Send control commands
+                self.piper.ModeCtrl(0x01, 0x01, move_speed, 0x00)
+                self.piper.JointCtrl(*joints_ctl)
             # Convert to SDK units using constants from tables
-            joints_ctl = np.round(np.array(joints[:6]) * JOINT_RADIAN_TO_SDK).astype(int).tolist()
             gripper_value = int(self.gripper_max_width * gripper * GRIPPER_M_TO_SDK)
-            
             # Send control commands
-            self.piper.ModeCtrl(0x01, 0x01, move_speed, 0x00)
-            self.piper.JointCtrl(*joints_ctl)
             self.piper.GripperCtrl(gripper_value, 3000, 0x01, 0)
         else:
             raise NotImplementedError(f"Writing '{data_name}' is not implemented for Piper motors")

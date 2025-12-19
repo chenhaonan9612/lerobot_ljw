@@ -312,12 +312,7 @@ class EEDeltaToAbsolute(ProcessorStep):
             info=new_transition.get(TransitionKey.INFO),
             complementary_data=new_transition.get(TransitionKey.COMPLEMENTARY_DATA),
         )
-    
-    def reset(self) -> None:
-        """重置内部状态"""
-        self.reference_ee_pose = None
-        self._initialized = False
-    
+
     def transform_features(
         self, features: dict[PipelineFeatureType, dict[str, PolicyFeature]]
     ) -> dict[PipelineFeatureType, dict[str, PolicyFeature]]:
@@ -402,7 +397,7 @@ class JointDeltaToAbsolute(ProcessorStep):
             info=new_transition.get(TransitionKey.INFO),
             complementary_data=new_transition.get(TransitionKey.COMPLEMENTARY_DATA),
         )
-    
+
     def _process_action(self, action: RobotAction, observation: RobotObservation) -> RobotAction:
         """
         将增量转换为绝对值
@@ -750,7 +745,7 @@ class InverseKinematicsEEToJoints(ProcessorStep):
             # 只取前 6 个关节（机械臂）
             new_joints = new_joints_full[:6]
             
-            logger.info(f"[IK] ✓ 求解成功: 关节角度 (度) = {np.degrees(new_joints)}")
+            # logger.info(f"[IK] ✓ 求解成功: 关节角度 (度) = {np.degrees(new_joints)}")
             
             # 验证 FK（使用完整关节数组）
             verify_xyz, verify_wxyz = self.kinematics.get_ee_pose_from_joints(new_joints_full)
@@ -1007,6 +1002,249 @@ class RobotInfoProcessorStep(InfoProcessorStep):
         # 返回未修改的 transition
         return info
     
+    def transform_features(
+        self, features: dict[PipelineFeatureType, dict[str, PolicyFeature]]
+    ) -> dict[PipelineFeatureType, dict[str, PolicyFeature]]:
+        return features
+
+
+@dataclass
+@ProcessorStepRegistry.register("pose_delta_to_reverse_observation_local")
+class PoseDeltaToReverseObservationLocalProcessorStep(ProcessorStep):
+    pose_names: list[str] = field(default_factory=lambda: [
+        "pos_x", "pos_y", "pos_z", "rot_roll", "rot_pitch", "rot_yaw", "gripper"
+    ])
+    max_translation_delta: float = 0.01
+    max_rotation_delta: float = 5.0
+    max_gripper_delta: float = 0.25
+    position_tolerance: float = 0.005
+    rotation_tolerance_deg: float = 2.0
+    gripper_tolerance: float = 0.02
+    settle_steps: int = 5
+    teleop: Any = field(default=None, repr=False)
+    zero_pose: list[float] = field(default_factory=lambda: [
+        0.056,
+        0.0,
+        0.213,
+        0.0,
+        1.483,
+        0.0,
+        0.0,
+    ])
+
+    _go_home_active: bool = field(default=False, init=False, repr=False)
+    _within_tol_steps: int = field(default=0, init=False, repr=False)
+
+    def __call__(self, transition: "EnvTransition") -> "EnvTransition":
+        self._current_transition = transition.copy()
+        new_transition = self._current_transition
+        info = dict(new_transition.get(TransitionKey.INFO) or {})
+        action = new_transition.get(TransitionKey.ACTION)
+        observation = new_transition.get(TransitionKey.OBSERVATION)
+
+        if info.get("go_home_triggered", False):
+            self._go_home_active = True
+
+        updated_action = action
+
+        if self._go_home_active:
+            if action is None or observation is None:
+                return new_transition
+
+            if self._is_at_goal(observation):
+                self._go_home_active = False
+                self._within_tol_steps = 0
+                self._clear_go_home_flag(info)
+                updated_action = self._zero_deltas(action)
+            else:
+                updated_action = self._process_action(action, observation)
+
+        return EnvTransition(
+            observation=new_transition.get(TransitionKey.OBSERVATION),
+            action=updated_action,
+            reward=new_transition.get(TransitionKey.REWARD),
+            done=new_transition.get(TransitionKey.DONE),
+            truncated=new_transition.get(TransitionKey.TRUNCATED),
+            info=info,
+            complementary_data=new_transition.get(TransitionKey.COMPLEMENTARY_DATA),
+        )
+
+    def reset(self) -> None:
+        self._go_home_active = False
+        self._within_tol_steps = 0
+
+    def _zero_deltas(self, action: RobotAction) -> RobotAction:
+        if not isinstance(action, dict):
+            return action
+
+        updated_action = dict(action)
+        for key in [
+            "x_delta",
+            "y_delta",
+            "z_delta",
+            "roll_delta",
+            "pitch_delta",
+            "yaw_delta",
+            "gripper_delta",
+        ]:
+            updated_action[key] = 0.0
+        return updated_action
+
+    def _clear_go_home_flag(self, info: dict[str, Any]) -> None:
+        info["go_home_triggered"] = False
+
+        target = self.teleop
+        if target is None:
+            return
+
+        try:
+            if hasattr(target, "go_home_triggered"):
+                setattr(target, "go_home_triggered", False)
+                return
+
+            if hasattr(target, "gamepad") and getattr(target, "gamepad") is not None:
+                gamepad = getattr(target, "gamepad")
+                if hasattr(gamepad, "go_home_triggered"):
+                    setattr(gamepad, "go_home_triggered", False)
+        except Exception:
+            return
+
+    def _is_at_goal(self, observation: RobotObservation) -> bool:
+        if not isinstance(observation, dict):
+            self._within_tol_steps = 0
+            return False
+
+        required_keys = [
+            "ee.pos_x",
+            "ee.pos_y",
+            "ee.pos_z",
+            "ee.quat_w",
+            "ee.quat_x",
+            "ee.quat_y",
+            "ee.quat_z",
+            "ee.gripper",
+        ]
+        if any(k not in observation for k in required_keys):
+            self._within_tol_steps = 0
+            return False
+
+        current_xyz = np.array(
+            [
+                float(observation["ee.pos_x"]),
+                float(observation["ee.pos_y"]),
+                float(observation["ee.pos_z"]),
+            ]
+        )
+        current_gripper = float(observation["ee.gripper"])
+
+        current_quat_xyzw = np.array(
+            [
+                float(observation["ee.quat_x"]),
+                float(observation["ee.quat_y"]),
+                float(observation["ee.quat_z"]),
+                float(observation["ee.quat_w"]),
+            ]
+        )
+        current_rot = R.from_quat(current_quat_xyzw)
+
+        target_xyz = np.array([float(self.zero_pose[0]), float(self.zero_pose[1]), float(self.zero_pose[2])])
+        target_rpy = np.array([float(self.zero_pose[3]), float(self.zero_pose[4]), float(self.zero_pose[5])])
+        target_rot = R.from_euler("xyz", target_rpy, degrees=False)
+        target_gripper = float(self.zero_pose[6])
+
+        pos_err = float(np.linalg.norm(target_xyz - current_xyz))
+        rot_err_local = current_rot.inv() * target_rot
+        rot_err_deg = float(np.degrees(np.linalg.norm(rot_err_local.as_rotvec())))
+        gripper_err = float(abs(target_gripper - current_gripper))
+
+        within = (
+            pos_err <= self.position_tolerance
+            and rot_err_deg <= self.rotation_tolerance_deg
+            and gripper_err <= self.gripper_tolerance
+        )
+
+        if within:
+            self._within_tol_steps += 1
+        else:
+            self._within_tol_steps = 0
+
+        return self._within_tol_steps >= int(self.settle_steps)
+
+    def _process_action(self, action: RobotAction, observation: RobotObservation) -> RobotAction:
+        if not isinstance(action, dict) or not isinstance(observation, dict):
+            return action
+
+        required_keys = [
+            "ee.pos_x",
+            "ee.pos_y",
+            "ee.pos_z",
+            "ee.quat_w",
+            "ee.quat_x",
+            "ee.quat_y",
+            "ee.quat_z",
+            "ee.gripper",
+        ]
+        if any(k not in observation for k in required_keys):
+            return action
+
+        current_xyz = np.array(
+            [
+                float(observation["ee.pos_x"]),
+                float(observation["ee.pos_y"]),
+                float(observation["ee.pos_z"]),
+            ]
+        )
+        current_gripper = float(observation["ee.gripper"])
+
+        current_quat_xyzw = np.array(
+            [
+                float(observation["ee.quat_x"]),
+                float(observation["ee.quat_y"]),
+                float(observation["ee.quat_z"]),
+                float(observation["ee.quat_w"]),
+            ]
+        )
+        current_rot = R.from_quat(current_quat_xyzw)
+
+        target_xyz = np.array([float(self.zero_pose[0]), float(self.zero_pose[1]), float(self.zero_pose[2])])
+        target_rpy = np.array([float(self.zero_pose[3]), float(self.zero_pose[4]), float(self.zero_pose[5])])
+        target_rot = R.from_euler("xyz", target_rpy, degrees=False)
+        target_gripper = float(self.zero_pose[6])
+
+        delta_xyz_world = target_xyz - current_xyz
+        delta_xyz_local = current_rot.inv().apply(delta_xyz_world)
+        delta_xyz_local = np.clip(delta_xyz_local, -self.max_translation_delta, self.max_translation_delta)
+
+        rot_err_local = current_rot.inv() * target_rot
+        try:
+            delta_rpy_deg = rot_err_local.as_euler("xyz", degrees=True)
+        except Exception:
+            rotvec = rot_err_local.as_rotvec()
+            max_rotvec = np.deg2rad(self.max_rotation_delta)
+            rotvec_norm = float(np.linalg.norm(rotvec))
+            if rotvec_norm > max_rotvec and rotvec_norm > 0.0:
+                rotvec = rotvec * (max_rotvec / rotvec_norm)
+            delta_rpy_deg = R.from_rotvec(rotvec).as_euler("xyz", degrees=True)
+        delta_rpy_deg = np.clip(delta_rpy_deg, -self.max_rotation_delta, self.max_rotation_delta)
+
+        delta_gripper = float(
+            np.clip(target_gripper - current_gripper, -self.max_gripper_delta, self.max_gripper_delta)
+        )
+
+        updated_action = dict(action)
+        updated_action.update(
+            {
+                "x_delta": float(delta_xyz_local[0]),
+                "y_delta": float(delta_xyz_local[1]),
+                "z_delta": float(delta_xyz_local[2]),
+                "roll_delta": float(delta_rpy_deg[0]),
+                "pitch_delta": float(delta_rpy_deg[1]),
+                "yaw_delta": float(delta_rpy_deg[2]),
+                "gripper_delta": delta_gripper,
+            }
+        )
+        return updated_action
+
     def transform_features(
         self, features: dict[PipelineFeatureType, dict[str, PolicyFeature]]
     ) -> dict[PipelineFeatureType, dict[str, PolicyFeature]]:
