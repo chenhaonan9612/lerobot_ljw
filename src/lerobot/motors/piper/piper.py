@@ -323,10 +323,9 @@ class PiperMotorsBus(MotorsBus):
             joints: List of 6 joint angles in radians
             gripper_state: Gripper state (0-1)
             move_speed: Movement speed
-            cmd_mode: Command mode
         """
         joints_ctl = np.round(np.array(joints[:6]) * JOINT_RADIAN_TO_SDK).astype(int).tolist()
-        self.piper.ModeCtrl(0x01, 0x01, move_speed, cmd_mode)
+        self.piper.ModeCtrl(0x01, 0x01, move_speed, 0x00)
         self.piper.JointCtrl(*joints_ctl)
         
         gripper_value = int(self.gripper_max_width * gripper_state * GRIPPER_M_TO_SDK)
@@ -355,8 +354,7 @@ class PiperMotorsBus(MotorsBus):
     
     def go_home(self,move_speed: int):
         self.piper.ModeCtrl(0x01, 0x01, move_speed, 0x00)
-        self.piper.JointCtrl(0, 0, 0, 0, 0, 0)
-        self.piper.GripperCtrl(0, 1000, 0x01, 0)
+        self.joint_write(self.init_joint_position, 0, move_speed)
     
     def read(self) -> Dict:
         """
