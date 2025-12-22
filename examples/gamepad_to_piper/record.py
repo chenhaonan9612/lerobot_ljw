@@ -55,7 +55,7 @@ FPS = 30
 EPISODE_TIME_SEC = 3600
 RESET_TIME_SEC = 5
 TASK_DESCRIPTION = "pick a bottle of orange juice"
-HF_REPO_ID = "tianqirobotics/Pick_Orange_Juice_Dataset_EEF"
+HF_REPO_ID = "tianqirobotics/Pick_Water"
 DATA_DIR = "/home/ljw/projects/lerobotpiper/asset/data/"
 # 控制模式: "joint" 或 "pose"
 CONTROL_MODE = "pose"  # 可以改为 "pose" 以使用位姿控制
@@ -65,7 +65,7 @@ def main():
     init_logging()
     # Create the robot and teleoperator configurations
     camera_config = {
-        "front": OpenCVCameraConfig(index_or_path="/dev/video8", width=640, height=480, fps=FPS),
+        "front": OpenCVCameraConfig(index_or_path="/dev/video9", width=640, height=480, fps=FPS),
         "wrist": RealSenseCameraConfig(serial_number_or_name="418222063022", width=640, height=480, fps=FPS)}
     robot_config = PiperRobotConfig(
         port="can0",

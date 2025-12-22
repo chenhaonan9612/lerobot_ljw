@@ -500,7 +500,7 @@ class PiperGamepadController(InputController):
         joint_delta_step: float = 0.00872665 *10,  # 弧度，步长对应5度
         translation_delta_step: float = 0.003,  # 3mm
         rotation_delta_step: float = 3 ,  # 3 度（注意：EEDeltaToAbsolute 使用 degrees=True）
-        gripper_delta_step: float = 0.25,  # 25% 步长
+        gripper_delta_step: float = 0.1,  # 10% 步长
         control_mode: str = "joint",
         deadzone: float = 0.1,  # 摇杆死区，防止漂移
     ):
@@ -529,8 +529,8 @@ class PiperGamepadController(InputController):
         
         # 速度倍率控制
         self.speed_factors = [0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0]
-        self.speed_factor_index = 2  # 默认 1.0x
-
+        self.speed_factor_index = 3  # 默认 2.0x
+# 运动学求解器
         #关节运行速度
         self.movement_speeds = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
         self.movement_speed_index = 9   # Default 100%
