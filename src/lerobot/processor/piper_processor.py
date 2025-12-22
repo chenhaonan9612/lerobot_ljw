@@ -341,6 +341,10 @@ class EEDeltaToAbsolute(ProcessorStep):
             "use_latched_reference": self.use_latched_reference,
         }
 
+    def reset(self) -> None:
+        self.reference_ee_pose = None
+        self._initialized = False
+
 
 @dataclass
 @ProcessorStepRegistry.register("joint_delta_to_absolute")
