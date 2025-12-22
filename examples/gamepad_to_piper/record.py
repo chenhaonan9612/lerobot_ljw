@@ -247,6 +247,11 @@ def main():
             
         log_say(f"Recording episode {episode_idx + 1} of {NUM_EPISODES}")
 
+        teleop_action_processor.reset()
+        robot_ee_to_joints_processor.reset()
+        robot_joints_to_ee_pose.reset()
+        robot_info_processor.reset()
+
         # Main record loop
         record_loop(
             robot=robot,
@@ -276,17 +281,25 @@ def main():
             precise_sleep(3)
             gamepad.reset()
             log_say("游戏手柄重置")
+
+            teleop_action_processor.reset()
+            robot_ee_to_joints_processor.reset()
+            robot_joints_to_ee_pose.reset()
+            robot_info_processor.reset()
+
+            #因为已经重置了机器人和手柄，所以这里不需要再使用手柄操作重置过程
             record_loop(
                 robot=robot,
                 events=events,
                 fps=FPS,
-                teleop=gamepad,
+                teleop=None,
                 control_time_s=RESET_TIME_SEC,
                 single_task=TASK_DESCRIPTION,
                 display_data=True,
                 teleop_action_processor=teleop_action_processor,
                 robot_action_processor=robot_ee_to_joints_processor,
                 robot_observation_processor=robot_joints_to_ee_pose,
+                robot_info_processor=robot_info_processor
             )
 
         if events["rerecord_episode"]:
