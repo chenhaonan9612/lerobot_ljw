@@ -267,11 +267,15 @@ def main():
         if not events["stop_recording"] and (episode_idx < NUM_EPISODES - 1 or events["rerecord_episode"]):
             log_say("Reset the environment")
             #每个新的episode重置robot的状态
-            #TODO:夹商品的场景中，当前episode成功后，夹爪不会先张开，后关闭。而是一直张开，会影响下一次episode的开始的夹爪的observation
             robot.open_gripper()
-            precise_sleep(10)
+            log_say("夹爪打开")
+            precise_sleep(2)
+            log_say("precise_sleep 2s")
             robot.reset()
+            log_say("机器人重置")
+            precise_sleep(3)
             gamepad.reset()
+            log_say("游戏手柄重置")
             record_loop(
                 robot=robot,
                 events=events,
