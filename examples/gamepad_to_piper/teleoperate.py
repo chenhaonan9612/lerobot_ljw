@@ -11,110 +11,172 @@
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specif
+# See the License for the specific language governing permissions and
+# limitations under the License.
 
-import time
-
-from lerobot.model.kinematics import RobotKinematics
-from lerobot.processor import RobotAction, RobotObservation, RobotProcessorPipeline
+from lerobot.cameras.opencv.configuration_opencv import OpenCVCameraConfig
+from lerobot.cameras.realsense.configuration_realsense import RealSenseCameraConfig
+from lerobot.model.piper_kinematics import PiperKinematics
+from lerobot.processor import RobotAction, RobotObservation, RobotProcessorPipeline, make_default_robot_action_processor
 from lerobot.processor.converters import (
+    observation_to_transition,
     robot_action_observation_to_transition,
+    robot_action_observation_info_to_transition,
+    transition_to_observation,
     transition_to_robot_action,
 )
-from lerobot.robots.so100_follower.config_so100_follower import SO100FollowerConfig
-from lerobot.robots.so100_follower.robot_kinematic_processor import (
-    EEBoundsAndSafety,
-    EEReferenceAndDelta,
-    GripperVelocityToJoint,
+from lerobot.robots.piper_follower.config_piper_follower import PiperRobotConfig
+from lerobot.robots.piper_follower.piper_follower import PiperFollower
+from lerobot.scripts.lerobot_record import record_loop
+from lerobot.teleoperators.gamepad.configuration_gamepad import GamepadTeleopConfig
+from lerobot.teleoperators.gamepad.teleop_gamepad import GamepadTeleop
+from lerobot.processor.piper_processor import (
+    DeltaBoundsAndSafety,
+    EEDeltaToAbsolute,
+    ForwardKinematicsJointsToEE,
     InverseKinematicsEEToJoints,
+    JointDeltaToAbsolute,
+    JointDeltaToReverseObservationProcessorStep,
+    RobotInfoProcessorStep,
+    PoseDeltaToReverseObservationLocalProcessorStep,
 )
-from lerobot.robots.so100_follower.so100_follower import SO100Follower
-from lerobot.teleoperators.phone.config_phone import PhoneConfig, PhoneOS
-from lerobot.teleoperators.phone.phone_processor import MapPhoneActionToRobotAction
-from lerobot.teleoperators.phone.teleop_phone import Phone
-from lerobot.utils.robot_utils import precise_sleep
-from lerobot.utils.visualization_utils import init_rerun, log_rerun_data
+from lerobot.utils.control_utils import init_keyboard_listener
+from lerobot.utils.utils import log_say, init_logging
+from lerobot.utils.visualization_utils import init_rerun
+from lerobot.motors.piper import MOTOR_NAMES, PIPER_SPECS, MOTOR_NAMES_WITH_GRIPPER
 
 FPS = 30
+CONTROL_MODE = "pose"
 
 
 def main():
-    # Initialize the robot and teleoperator
-    robot_config = SO100FollowerConfig(
-        port="/dev/tty.usbmodem5A460814411", id="my_awesome_follower_arm", use_degrees=True
+    init_logging()
+
+    camera_config = {
+        "front": OpenCVCameraConfig(index_or_path="/dev/video8", width=640, height=480, fps=FPS),
+        "wrist": RealSenseCameraConfig(serial_number_or_name="418222063022", width=640, height=480, fps=FPS),
+    }
+    robot_config = PiperRobotConfig(
+        port="can0",
+        cameras=camera_config,
+        max_relative_target=100.0,
     )
-    teleop_config = PhoneConfig(phone_os=PhoneOS.IOS)  # or PhoneOS.ANDROID
-
-    # Initialize the robot and teleoperator
-    robot = SO100Follower(robot_config)
-    teleop_device = Phone(teleop_config)
-
-    # NOTE: It is highly recommended to use the urdf in the SO-ARM100 repo: https://github.com/TheRobotStudio/SO-ARM100/blob/main/Simulation/SO101/so101_new_calib.urdf
-    kinematics_solver = RobotKinematics(
-        urdf_path="./SO101/so101_new_calib.urdf",
-        target_frame_name="gripper_frame_link",
-        joint_names=list(robot.bus.motors.keys()),
+    teleop_config = GamepadTeleopConfig(
+        use_gripper=True,
+        control_mode=CONTROL_MODE,
+        gamepad_type="piper",
     )
 
-    # Build pipeline to convert phone action to ee pose action to joint action
-    phone_to_robot_joints_processor = RobotProcessorPipeline[
-        tuple[RobotAction, RobotObservation], RobotAction
-    ](
+    robot = PiperFollower(robot_config)
+    gamepad = GamepadTeleop(teleop_config)
+
+    kinematics_solver = PiperKinematics(
+        urdf_path="./asset/urdf/piper/piper.urdf",
+        target_link_name="link6",
+    )
+
+    if CONTROL_MODE == "joint":
+        teleop_action_processor = RobotProcessorPipeline[tuple[RobotAction, RobotObservation], RobotAction](
+            steps=[
+                DeltaBoundsAndSafety(
+                    max_joint_delta=0.1,
+                    max_gripper_delta=0.25,
+                ),
+                JointDeltaToAbsolute(
+                    motor_names=MOTOR_NAMES_WITH_GRIPPER,
+                    max_delta=0.05,
+                    joint_limits=dict(PIPER_SPECS["joint_limits"], **PIPER_SPECS["gripper_limits"]),
+                ),
+            ],
+            to_transition=robot_action_observation_to_transition,
+            to_output=transition_to_robot_action,
+        )
+
+        robot_info_processor = RobotProcessorPipeline[tuple[RobotAction, RobotObservation, dict], RobotAction](
+            steps=[
+                RobotInfoProcessorStep(robot),
+                JointDeltaToReverseObservationProcessorStep(
+                    motor_names=MOTOR_NAMES_WITH_GRIPPER,
+                    joint_limits=dict(PIPER_SPECS["joint_limits"], **PIPER_SPECS["gripper_limits"]),
+                ),
+            ],
+            to_transition=robot_action_observation_info_to_transition,
+            to_output=transition_to_robot_action,
+        )
+    else:
+        teleop_action_processor = RobotProcessorPipeline[tuple[RobotAction, RobotObservation], RobotAction](
+            steps=[
+                DeltaBoundsAndSafety(
+                    max_translation_delta=0.01,
+                    max_rotation_delta=4,
+                    max_gripper_delta=0.25,
+                ),
+                EEDeltaToAbsolute(
+                    kinematics=kinematics_solver,
+                    motor_names=MOTOR_NAMES,
+                    use_latched_reference=False,
+                ),
+                InverseKinematicsEEToJoints(
+                    kinematics=kinematics_solver,
+                    motor_names=MOTOR_NAMES,
+                    joint_limits=PIPER_SPECS["joint_limits"],
+                ),
+            ],
+            to_transition=robot_action_observation_to_transition,
+            to_output=transition_to_robot_action,
+        )
+
+        robot_info_processor = RobotProcessorPipeline[tuple[RobotAction, RobotObservation, dict], RobotAction](
+            steps=[
+                RobotInfoProcessorStep(robot),
+                PoseDeltaToReverseObservationLocalProcessorStep(teleop=gamepad),
+            ],
+            to_transition=robot_action_observation_info_to_transition,
+            to_output=transition_to_robot_action,
+        )
+
+    robot_action_processor = make_default_robot_action_processor()
+
+    robot_joints_to_ee_pose_processor = RobotProcessorPipeline[RobotObservation, RobotObservation](
         steps=[
-            MapPhoneActionToRobotAction(platform=teleop_config.phone_os),
-            EEDeltaToAbsolute(
+            ForwardKinematicsJointsToEE(
                 kinematics=kinematics_solver,
-                end_effector_step_sizes={"x": 0.5, "y": 0.5, "z": 0.5},
-                motor_names=list(robot.bus.motors.keys()),
-                use_latched_reference=True,
-            ),
-            EEBoundsAndSafety(
-                end_effector_bounds={"min": [-1.0, -1.0, -1.0], "max": [1.0, 1.0, 1.0]},
-                max_ee_step_m=0.10,
-            ),
-            GripperVelocityToJoint(
-                speed_factor=20.0,
-            ),
-            InverseKinematicsEEToJoints(
-                kinematics=kinematics_solver,
-                motor_names=list(robot.bus.motors.keys()),
-                initial_guess_current_joints=True,
-            ),
+                motor_names=MOTOR_NAMES,
+            )
         ],
-        to_transition=robot_action_observation_to_transition,
-        to_output=transition_to_robot_action,
+        to_transition=observation_to_transition,
+        to_output=transition_to_observation,
     )
 
-    # Connect to the robot and teleoperator
     robot.connect()
-    teleop_device.connect()
+    gamepad.connect()
 
-    # Init rerun viewer
-    init_rerun(session_name="phone_so100_teleop")
+    listener, events = init_keyboard_listener()
+    init_rerun(session_name="gamepad_piper_teleop")
 
-    if not robot.is_connected or not teleop_device.is_connected:
+    if not robot.is_connected or not gamepad.is_connected:
         raise ValueError("Robot or teleop is not connected!")
 
-    print("Starting teleop loop. Move your phone to teleoperate the robot...")
-    while True:
-        t0 = time.perf_counter()
+    log_say(f"Starting teleop loop in {CONTROL_MODE} mode")
+    events["exit_early"] = False
+    record_loop(
+        robot=robot,
+        events=events,
+        fps=FPS,
+        teleop=gamepad,
+        dataset=None,
+        control_time_s=3600 * 24,
+        single_task=None,
+        display_data=True,
+        teleop_action_processor=teleop_action_processor,
+        robot_action_processor=robot_action_processor,
+        robot_observation_processor=robot_joints_to_ee_pose_processor,
+        robot_info_processor=robot_info_processor,
+    )
 
-        # Get robot observation
-        robot_obs = robot.get_observation()
-
-        # Get teleop action
-        phone_obs = teleop_device.get_action()
-
-        # Phone -> EE pose -> Joints transition
-        joint_action = phone_to_robot_joints_processor((phone_obs, robot_obs))
-
-        # Send action to robot
-        _ = robot.send_action(joint_action)
-
-        # Visualize
-        log_rerun_data(observation=phone_obs, action=joint_action)
-
-        precise_sleep(max(1.0 / FPS - (time.perf_counter() - t0), 0.0))
+    robot.disconnect()
+    gamepad.disconnect()
+    listener.stop()
 
 
 if __name__ == "__main__":
