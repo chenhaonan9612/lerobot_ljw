@@ -15,18 +15,17 @@
 # limitations under the License.
 
 from lerobot.cameras.opencv.configuration_opencv import OpenCVCameraConfig
-from lerobot.configs.types import FeatureType, PolicyFeature
+from lerobot.cameras.realsense.configuration_realsense import RealSenseCameraConfig
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.datasets.pipeline_features import aggregate_pipeline_dataset_features, create_initial_features
 from lerobot.datasets.utils import combine_feature_dicts
-from lerobot.model.kinematics import RobotKinematics
 from lerobot.policies.act.modeling_act import ACTPolicy
 from lerobot.policies.factory import make_pre_post_processors
 from lerobot.processor import (
     RobotAction,
     RobotObservation,
     RobotProcessorPipeline,
-    make_default_teleop_action_processor,
+    make_default_robot_action_processor,
 )
 from lerobot.processor.converters import (
     observation_to_transition,
@@ -34,65 +33,111 @@ from lerobot.processor.converters import (
     transition_to_observation,
     transition_to_robot_action,
 )
-from lerobot.robots.so100_follower.config_so100_follower import SO100FollowerConfig
-from lerobot.robots.so100_follower.robot_kinematic_processor import (
+from lerobot.robots.piper_follower.config_piper_follower import PiperRobotConfig
+from lerobot.robots.piper_follower.piper_follower import PiperFollower
+from lerobot.scripts.lerobot_record import record_loop
+from lerobot.teleoperators.gamepad.configuration_gamepad import GamepadTeleopConfig
+from lerobot.teleoperators.gamepad.teleop_gamepad import GamepadTeleop
+from lerobot.model.piper_kinematics import PiperKinematics
+from lerobot.processor.piper_processor import (
+    DeltaBoundsAndSafety,
+    EEDeltaToAbsolute,
     ForwardKinematicsJointsToEE,
     InverseKinematicsEEToJoints,
+    JointDeltaToAbsolute,
 )
-from lerobot.robots.so100_follower.so100_follower import SO100Follower
-from lerobot.scripts.lerobot_record import record_loop
 from lerobot.utils.control_utils import init_keyboard_listener
+from lerobot.utils.robot_utils import precise_sleep
 from lerobot.utils.utils import log_say
 from lerobot.utils.visualization_utils import init_rerun
+from lerobot.motors.piper import MOTOR_NAMES, PIPER_SPECS, MOTOR_NAMES_WITH_GRIPPER
 
 NUM_EPISODES = 5
 FPS = 30
 EPISODE_TIME_SEC = 60
+RESET_TIME_SEC = 5
 TASK_DESCRIPTION = "My task description"
 HF_MODEL_ID = "<hf_username>/<model_repo_id>"
 HF_DATASET_ID = "<hf_username>/<dataset_repo_id>"
+CONTROL_MODE = "pose"
 
 
 def main():
     # Create the robot configuration & robot
-    camera_config = {"front": OpenCVCameraConfig(index_or_path=0, width=640, height=480, fps=FPS)}
-    robot_config = SO100FollowerConfig(
-        port="/dev/tty.usbmodem58760434471",
-        id="my_awesome_follower_arm",
+    camera_config = {
+        "front": OpenCVCameraConfig(index_or_path="/dev/video8", width=640, height=480, fps=FPS),
+        "wrist": RealSenseCameraConfig(serial_number_or_name="418222063022", width=640, height=480, fps=FPS),
+    }
+    robot_config = PiperRobotConfig(
+        port="can0",
         cameras=camera_config,
-        use_degrees=True,
+        max_relative_target=100.0,
     )
 
-    robot = SO100Follower(robot_config)
+    robot = PiperFollower(robot_config)
 
     # Create policy
     policy = ACTPolicy.from_pretrained(HF_MODEL_ID)
 
-    # NOTE: It is highly recommended to use the urdf in the SO-ARM100 repo: https://github.com/TheRobotStudio/SO-ARM100/blob/main/Simulation/SO101/so101_new_calib.urdf
-    kinematics_solver = RobotKinematics(
-        urdf_path="./SO101/so101_new_calib.urdf",
-        target_frame_name="gripper_frame_link",
-        joint_names=list(robot.bus.motors.keys()),
+    kinematics_solver = PiperKinematics(
+        urdf_path="./asset/urdf/piper/piper.urdf",
+        target_link_name="link6",
     )
 
-    # Build pipeline to convert EE action to joints action
-    robot_ee_to_joints_processor = RobotProcessorPipeline[tuple[RobotAction, RobotObservation], RobotAction](
-        steps=[
-            InverseKinematicsEEToJoints(
-                kinematics=kinematics_solver,
-                motor_names=list(robot.bus.motors.keys()),
-                initial_guess_current_joints=True,
-            ),
-        ],
-        to_transition=robot_action_observation_to_transition,
-        to_output=transition_to_robot_action,
+    teleop_config = GamepadTeleopConfig(
+        use_gripper=True,
+        control_mode=CONTROL_MODE,
+        gamepad_type="piper",
     )
+    gamepad = GamepadTeleop(teleop_config)
+
+    if CONTROL_MODE == "joint":
+        teleop_action_processor = RobotProcessorPipeline[tuple[RobotAction, RobotObservation], RobotAction](
+            steps=[
+                DeltaBoundsAndSafety(
+                    max_joint_delta=0.1,
+                    max_gripper_delta=0.25,
+                ),
+                JointDeltaToAbsolute(
+                    motor_names=MOTOR_NAMES_WITH_GRIPPER,
+                    max_delta=0.05,
+                    joint_limits=dict(PIPER_SPECS["joint_limits"], **PIPER_SPECS["gripper_limits"]),
+                ),
+            ],
+            to_transition=robot_action_observation_to_transition,
+            to_output=transition_to_robot_action,
+        )
+    else:
+        teleop_action_processor = RobotProcessorPipeline[tuple[RobotAction, RobotObservation], RobotAction](
+            steps=[
+                DeltaBoundsAndSafety(
+                    max_translation_delta=0.01,
+                    max_rotation_delta=4,
+                    max_gripper_delta=0.25,
+                ),
+                EEDeltaToAbsolute(
+                    kinematics=kinematics_solver,
+                    motor_names=MOTOR_NAMES,
+                    use_latched_reference=False,
+                ),
+                InverseKinematicsEEToJoints(
+                    kinematics=kinematics_solver,
+                    motor_names=MOTOR_NAMES,
+                    joint_limits=PIPER_SPECS["joint_limits"],
+                ),
+            ],
+            to_transition=robot_action_observation_to_transition,
+            to_output=transition_to_robot_action,
+        )
+
+    robot_action_processor = make_default_robot_action_processor()
 
     # Build pipeline to convert joints observation to EE observation
     robot_joints_to_ee_pose_processor = RobotProcessorPipeline[RobotObservation, RobotObservation](
         steps=[
             ForwardKinematicsJointsToEE(
-                kinematics=kinematics_solver, motor_names=list(robot.bus.motors.keys())
+                kinematics=kinematics_solver,
+                motor_names=MOTOR_NAMES,
             )
         ],
         to_transition=observation_to_transition,
@@ -109,16 +154,9 @@ def main():
                 initial_features=create_initial_features(observation=robot.observation_features),
                 use_videos=True,
             ),
-            # User for now should be explicit on the feature keys that were used for record
-            # Alternatively, the user can pass the processor step that has the right features
             aggregate_pipeline_dataset_features(
-                pipeline=make_default_teleop_action_processor(),
-                initial_features=create_initial_features(
-                    action={
-                        f"ee.{k}": PolicyFeature(type=FeatureType.ACTION, shape=(1,))
-                        for k in ["x", "y", "z", "wx", "wy", "wz", "gripper_pos"]
-                    }
-                ),
+                pipeline=teleop_action_processor,
+                initial_features=create_initial_features(action=gamepad.action_features),
                 use_videos=True,
             ),
         ),
@@ -141,7 +179,7 @@ def main():
 
     # Initialize the keyboard listener and rerun visualization
     listener, events = init_keyboard_listener()
-    init_rerun(session_name="phone_so100_evaluate")
+    init_rerun(session_name="gamepad_piper_evaluate")
 
     if not robot.is_connected:
         raise ValueError("Robot is not connected!")
@@ -150,6 +188,10 @@ def main():
     episode_idx = 0
     for episode_idx in range(NUM_EPISODES):
         log_say(f"Running inference, recording eval episode {episode_idx + 1} of {NUM_EPISODES}")
+
+        teleop_action_processor.reset()
+        robot_action_processor.reset()
+        robot_joints_to_ee_pose_processor.reset()
 
         # Main record loop
         record_loop(
@@ -163,23 +205,33 @@ def main():
             control_time_s=EPISODE_TIME_SEC,
             single_task=TASK_DESCRIPTION,
             display_data=True,
-            teleop_action_processor=make_default_teleop_action_processor(),
-            robot_action_processor=robot_ee_to_joints_processor,
+            teleop_action_processor=teleop_action_processor,
+            robot_action_processor=robot_action_processor,
             robot_observation_processor=robot_joints_to_ee_pose_processor,
         )
 
         # Reset the environment if not stopping or re-recording
         if not events["stop_recording"] and ((episode_idx < NUM_EPISODES - 1) or events["rerecord_episode"]):
             log_say("Reset the environment")
+            robot.open_gripper()
+            precise_sleep(2)
+            robot.reset()
+            precise_sleep(3)
+
+            teleop_action_processor.reset()
+            robot_action_processor.reset()
+            robot_joints_to_ee_pose_processor.reset()
+
             record_loop(
                 robot=robot,
                 events=events,
                 fps=FPS,
-                control_time_s=EPISODE_TIME_SEC,
+                teleop=None,
+                control_time_s=RESET_TIME_SEC,
                 single_task=TASK_DESCRIPTION,
                 display_data=True,
-                teleop_action_processor=make_default_teleop_action_processor(),
-                robot_action_processor=robot_ee_to_joints_processor,
+                teleop_action_processor=teleop_action_processor,
+                robot_action_processor=robot_action_processor,
                 robot_observation_processor=robot_joints_to_ee_pose_processor,
             )
 
