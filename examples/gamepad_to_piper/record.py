@@ -208,17 +208,21 @@ def main():
         )
     ]
 
+    dataset = LeRobotDataset(
+            repo_id=HF_REPO_ID,
+            root=DATA_DIR+HF_REPO_ID,
+            batch_encoding_size=1,
+        )
     
-    
-    dataset = LeRobotDataset.create(
-        repo_id=HF_REPO_ID,
-        fps=FPS,
-        root=DATA_DIR+HF_REPO_ID,
-        features=combine_feature_dicts(*feature_dicts),
-        robot_type=robot.name,
-        use_videos=True,
-        image_writer_threads=4,
-    )
+    # dataset = LeRobotDataset.create(
+    #     repo_id=HF_REPO_ID,
+    #     fps=FPS,
+    #     root=DATA_DIR+HF_REPO_ID,
+    #     features=combine_feature_dicts(*feature_dicts),
+    #     robot_type=robot.name,
+    #     use_videos=True,
+    #     image_writer_threads=4,
+    # )
 
     # Connect the robot and teleoperator
     robot.connect()

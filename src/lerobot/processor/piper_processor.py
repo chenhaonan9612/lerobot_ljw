@@ -1021,8 +1021,8 @@ class PoseDeltaToReverseObservationLocalProcessorStep(ProcessorStep):
     max_translation_delta: float = 0.01
     max_rotation_delta: float = 5.0
     max_gripper_delta: float = 0.25
-    position_tolerance: float = 0.005
-    rotation_tolerance_deg: float = 2.0
+    position_tolerance: float = 0.002
+    rotation_tolerance_deg: float = 0.5
     gripper_tolerance: float = 0.02
     settle_steps: int = 5
     teleop: Any = field(default=None, repr=False)

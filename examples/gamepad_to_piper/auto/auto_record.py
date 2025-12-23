@@ -54,13 +54,13 @@ from lerobot.processor.piper_processor import (
     PoseDeltaToReverseObservationProcessorStep,
     PoseDeltaToReverseObservationLocalProcessorStep,
 )
-from lerobot.utils.control_utils import init_keyboard_listener
+from lerobot.utils.control_utils import init_keyboard_listener,sanity_check_dataset_name,sanity_check_dataset_robot_compatibility
 from lerobot.utils.robot_utils import precise_sleep
 from lerobot.utils.utils import log_say, init_logging
 from lerobot.utils.visualization_utils import init_rerun
 from lerobot.motors.piper import MOTOR_NAMES, PIPER_SPECS, MOTOR_NAMES_WITH_GRIPPER
 
-NUM_EPISODES = 19
+NUM_EPISODES = 18
 FPS = 30
 EPISODE_TIME_SEC = 3600
 RESET_TIME_SEC = 5
@@ -70,7 +70,7 @@ DATA_DIR = "/home/ljw/projects/lerobotpiper/asset/data/"
 POINTS_PATH = "/home/ljw/projects/lerobotpiper/examples/gamepad_to_piper/auto/points.csv"
 # 控制模式: "joint" 或 "pose"
 CONTROL_MODE = "pose"  # 可以改为 "pose" 以使用位姿控制
-
+resume=True
 
 @dataclass(kw_only=True)
 class AutoTeleopConfig(TeleoperatorConfig):
@@ -209,6 +209,16 @@ class AutoTeleop(Teleoperator):
                 "movement_speed": 100,
                 "go_home_triggered": False,
                 "target_pose": dict(phase.target_pose or {}),
+            }
+
+        if phase.kind == "wait":
+            if self._phase_step >= int(phase.max_steps):
+                self._advance_phase()
+                return self.get_info()
+            self._phase_step += 1
+            return {
+                "movement_speed": 0,
+                "go_home_triggered": False,
             }
 
         if phase.kind == "go_home":
@@ -364,13 +374,22 @@ class AutoTargetPoseDeltaProcessorStep(ProcessorStep):
         pos_err = float(np.linalg.norm(target_xyz - current_xyz))
         rot_err_local = current_rot.inv() * target_rot
         rot_err_deg = float(np.degrees(np.linalg.norm(rot_err_local.as_rotvec())))
-        # gripper_err = float(abs(target_gripper - current_gripper))
+        gripper_err: float | None = None
+        if "ee.gripper" in observation and "gripper" in target_pose:
+            try:
+                target_gripper = float(target_pose["gripper"])
+                current_gripper = float(observation["ee.gripper"])
+                # Only enforce gripper tolerance when commanding an opening motion.
+                # When grasping an object, the gripper may be physically unable to reach the
+                # commanded closing target, which would otherwise prevent phase completion.
+                if target_gripper >= current_gripper:
+                    gripper_err = float(abs(target_gripper - current_gripper))
+            except Exception:
+                gripper_err = None
 
-        within = (
-            pos_err <= self.position_tolerance
-            and rot_err_deg <= self.rotation_tolerance_deg
-            # and gripper_err <= self.gripper_tolerance
-        )
+        within = pos_err <= self.position_tolerance and rot_err_deg <= self.rotation_tolerance_deg
+        if gripper_err is not None:
+            within = within and gripper_err <= self.gripper_tolerance
         if within:
             self._within_tol_steps += 1
         else:
@@ -528,45 +547,62 @@ def build_episode_plan(
     y_offset: float,
     fps: int,
 ) -> AutoEpisodePlan:
-    approach_gripper = random.uniform(0.60, 0.66)
+    approach_gripper = random.uniform(0.73, 0.76)
     approach = _make_target_pose(
         base_pose,
         y=base_pose["y"] + y_offset,
         z=base_pose["z"],
+        gripper=0,
+    )
+    open_gripper = _make_target_pose(
+        base_pose,
+        x=approach["x"],
+        y=approach["y"],
+        z=approach["z"],
         gripper=approach_gripper,
     )
 
-    x_in = random.uniform(0.05,0.07)
+    x_in = random.uniform(0.065,0.07)
     move_in = _make_target_pose(
         base_pose,
         x=base_pose["x"]+x_in,
         y=approach["y"],
-        z=approach["z"],
-        gripper=approach["gripper"],
+        z=approach["z"]-random.uniform(0.008,0.013),
+        gripper=open_gripper["gripper"],
+    )
+    close_gripper = _make_target_pose(
+        base_pose,
+        x=move_in["x"],
+        y=move_in["y"],
+        z=move_in["z"],
+        gripper=random.uniform(0.0, 0.3),
     )
 
-    lift_z = float(move_in["z"] + random.uniform(0.03, 0.05))
-    close_and_lift = _make_target_pose(
+    lift_z = float(open_gripper["z"] + random.uniform(0.03, 0.043))
+    lift = _make_target_pose(
         base_pose,
         x=move_in["x"],
         y=move_in["y"],
         z=lift_z,
-        gripper=random.uniform(0.0, 0.3),
+        gripper=close_gripper["gripper"],
     )
 
     retract = _make_target_pose(
         base_pose,
-        x=float(base_pose["x"]),
+        x=float(base_pose["x"]-random.uniform(0.04,0.08)),
         y=move_in["y"],
         z=lift_z,
-        gripper=close_and_lift["gripper"],
+        gripper=lift["gripper"],
     )
 
     return AutoEpisodePlan(
         phases=[
             AutoPhase(kind="target", target_pose=approach, max_steps=int(6 * fps)),
+            AutoPhase(kind="target", target_pose=open_gripper, max_steps=int(6 * fps)),
+            # AutoPhase(kind="wait", target_pose=None, max_steps=int(2 * fps)),
             AutoPhase(kind="target", target_pose=move_in, max_steps=int(6 * fps)),
-            AutoPhase(kind="target", target_pose=close_and_lift, max_steps=int(6 * fps)),
+            AutoPhase(kind="target", target_pose=close_gripper, max_steps=int(6 * fps)),
+            AutoPhase(kind="target", target_pose=lift, max_steps=int(6 * fps)),
             AutoPhase(kind="target", target_pose=retract, max_steps=int(6 * fps)),
             AutoPhase(kind="go_home", target_pose=None, max_steps=int(20 * fps)),
         ]
@@ -577,7 +613,7 @@ def main():
     init_logging()
     # Create the robot and teleoperator configurations
     camera_config = {
-        "front": OpenCVCameraConfig(index_or_path="/dev/video9", width=640, height=480, fps=FPS),
+        "front": OpenCVCameraConfig(index_or_path="/dev/video8", width=640, height=480, fps=FPS),
         "wrist": RealSenseCameraConfig(serial_number_or_name="418222063022", width=640, height=480, fps=FPS)}
     robot_config = PiperRobotConfig(
         port="can0",
@@ -722,17 +758,34 @@ def main():
         )
     ]
 
-    
-    
-    dataset = LeRobotDataset.create(
-        repo_id=HF_REPO_ID,
-        fps=FPS,
-        root=DATA_DIR+HF_REPO_ID,
-        features=combine_feature_dicts(*feature_dicts),
-        robot_type=robot.name,
-        use_videos=True,
-        image_writer_threads=4,
-    )
+    if resume:
+        dataset = LeRobotDataset(
+            repo_id=HF_REPO_ID,
+            root=DATA_DIR+HF_REPO_ID,
+            batch_encoding_size=1,
+        )
+
+        if hasattr(robot, "cameras") and len(robot.cameras) > 0:
+            dataset.start_image_writer(
+                # num_processes=cfg.dataset.num_image_writer_processes,
+                num_threads=4,
+            )
+        sanity_check_dataset_robot_compatibility(dataset, robot, FPS, combine_feature_dicts(*feature_dicts))
+    else:
+        # Create empty dataset or load existing saved episodes
+        sanity_check_dataset_name(HF_REPO_ID, None)
+        dataset = LeRobotDataset.create(
+            repo_id=HF_REPO_ID,
+            fps=FPS,
+            root=DATA_DIR+HF_REPO_ID,
+            robot_type=robot.name,
+            features=combine_feature_dicts(*feature_dicts),
+            use_videos=True,
+            # image_writer_processes=cfg.dataset.num_image_writer_processes,
+            image_writer_threads=4,
+            # batch_encoding_size=cfg.dataset.video_encoding_batch_size,
+        )
+
 
     # Connect the robot and teleoperator
     robot.connect()
@@ -748,23 +801,24 @@ def main():
 
     print(f"Starting record loop in {CONTROL_MODE} mode with auto teleop...")
     episode_idx = 0
-    zero=False
     while episode_idx < NUM_EPISODES and not events.get("stop_recording", False):
         print(f"\n=== Episode {episode_idx + 1}/{NUM_EPISODES} ===")
         log_say(f"Recording episode {episode_idx + 1} of {NUM_EPISODES}")
-
-        base_pose = upper_pose if episode_idx < 10 else lower_pose
-        if (episode_idx/5)%2==0:
-            y_offset = 0.06
-        else:
+        #upper_pose 右边5个，左边4个，lower_pose 右边5个，左边3个。
+        base_pose = upper_pose if episode_idx < 9 else lower_pose
+        if episode_idx in [0,1,2,3,4]:
             y_offset = -0.06
-        temp=episode_idx%5
-        if not zero and temp==0:
-            zero=True
-        elif zero and temp==0:
-            zero=False
-            temp=1
-        
+            temp=episode_idx%5
+        elif episode_idx in [9,10,11,12,13]:
+            y_offset = -0.06
+            temp=(episode_idx-9)%5
+        elif episode_idx in [14,15,16,17]:
+            y_offset = 0.06
+            temp=(episode_idx-13)%5
+        elif episode_idx in [5,6,7,8]:
+            y_offset = 0.06
+            temp=episode_idx%5+1
+
         plan = build_episode_plan(base_pose=base_pose, y_offset=y_offset*temp, fps=FPS)
         auto_teleop.start_episode(plan)
 
@@ -808,19 +862,19 @@ def main():
             robot_info_processor.reset()
 
             #因为已经重置了机器人和手柄，所以这里不需要再使用手柄操作重置过程
-            record_loop(
-                robot=robot,
-                events=events,
-                fps=FPS,
-                teleop=None,
-                control_time_s=RESET_TIME_SEC,
-                single_task=TASK_DESCRIPTION,
-                display_data=True,
-                teleop_action_processor=teleop_action_processor,
-                robot_action_processor=robot_ee_to_joints_processor,
-                robot_observation_processor=robot_joints_to_ee_pose,
-                robot_info_processor=robot_info_processor
-            )
+            # record_loop(
+            #     robot=robot,
+            #     events=events,
+            #     fps=FPS,
+            #     teleop=None,
+            #     control_time_s=RESET_TIME_SEC,
+            #     single_task=TASK_DESCRIPTION,
+            #     display_data=True,
+            #     teleop_action_processor=teleop_action_processor,
+            #     robot_action_processor=robot_ee_to_joints_processor,
+            #     robot_observation_processor=robot_joints_to_ee_pose,
+            #     robot_info_processor=robot_info_processor
+            # )
 
         if events["rerecord_episode"]:
             log_say("Re-recording episode")
