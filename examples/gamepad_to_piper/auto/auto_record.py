@@ -35,6 +35,7 @@ from lerobot.processor.converters import (
     transition_to_observation,
     transition_to_robot_action,
 )
+from lerobot.datasets.video_utils import VideoEncodingManager
 from lerobot.robots.piper_follower.config_piper_follower import PiperRobotConfig
 from lerobot.robots.piper_follower.piper_follower import PiperFollower
 from lerobot.scripts.lerobot_record import record_loop
@@ -54,7 +55,12 @@ from lerobot.processor.piper_processor import (
     PoseDeltaToReverseObservationProcessorStep,
     PoseDeltaToReverseObservationLocalProcessorStep,
 )
-from lerobot.utils.control_utils import init_keyboard_listener,sanity_check_dataset_name,sanity_check_dataset_robot_compatibility
+from lerobot.utils.control_utils import (
+    init_keyboard_listener,
+    sanity_check_dataset_name,
+    sanity_check_dataset_robot_compatibility,
+    is_headless,
+)
 from lerobot.utils.robot_utils import precise_sleep
 from lerobot.utils.utils import log_say, init_logging
 from lerobot.utils.visualization_utils import init_rerun
@@ -65,12 +71,12 @@ FPS = 30
 EPISODE_TIME_SEC = 3600
 RESET_TIME_SEC = 5
 TASK_DESCRIPTION = "pick a bottle of water"
-HF_REPO_ID = "tianqirobotics/Pick_Water"
+HF_REPO_ID = "tianqirobotics/Pick_Water1"
 DATA_DIR = "/home/ljw/projects/lerobotpiper/asset/data/"
 POINTS_PATH = "/home/ljw/projects/lerobotpiper/examples/gamepad_to_piper/auto/points.csv"
 # 控制模式: "joint" 或 "pose"
 CONTROL_MODE = "pose"  # 可以改为 "pose" 以使用位姿控制
-resume=True
+resume=False
 
 @dataclass(kw_only=True)
 class AutoTeleopConfig(TeleoperatorConfig):
@@ -551,7 +557,7 @@ def build_episode_plan(
     approach = _make_target_pose(
         base_pose,
         y=base_pose["y"] + y_offset,
-        z=base_pose["z"],
+        z=base_pose["z"]+random.uniform(0.008,0.013),
         gripper=0,
     )
     open_gripper = _make_target_pose(
@@ -567,7 +573,7 @@ def build_episode_plan(
         base_pose,
         x=base_pose["x"]+x_in,
         y=approach["y"],
-        z=approach["z"]-random.uniform(0.008,0.013),
+        z=approach["z"]-random.uniform(0.008,0.017),
         gripper=open_gripper["gripper"],
     )
     close_gripper = _make_target_pose(
@@ -757,145 +763,154 @@ def main():
             use_videos=True,
         )
     ]
+    dataset = None
+    listener = None
 
-    if resume:
-        dataset = LeRobotDataset(
-            repo_id=HF_REPO_ID,
-            root=DATA_DIR+HF_REPO_ID,
-            batch_encoding_size=1,
-        )
-
-        if hasattr(robot, "cameras") and len(robot.cameras) > 0:
-            dataset.start_image_writer(
-                # num_processes=cfg.dataset.num_image_writer_processes,
-                num_threads=4,
+    try:
+        if resume:
+            dataset = LeRobotDataset(
+                repo_id=HF_REPO_ID,
+                root=DATA_DIR+HF_REPO_ID,
+                batch_encoding_size=1,
             )
-        sanity_check_dataset_robot_compatibility(dataset, robot, FPS, combine_feature_dicts(*feature_dicts))
-    else:
-        # Create empty dataset or load existing saved episodes
-        sanity_check_dataset_name(HF_REPO_ID, None)
-        dataset = LeRobotDataset.create(
-            repo_id=HF_REPO_ID,
-            fps=FPS,
-            root=DATA_DIR+HF_REPO_ID,
-            robot_type=robot.name,
-            features=combine_feature_dicts(*feature_dicts),
-            use_videos=True,
-            # image_writer_processes=cfg.dataset.num_image_writer_processes,
-            image_writer_threads=4,
-            # batch_encoding_size=cfg.dataset.video_encoding_batch_size,
-        )
+
+            if hasattr(robot, "cameras") and len(robot.cameras) > 0:
+                dataset.start_image_writer(
+                    # num_processes=cfg.dataset.num_image_writer_processes,
+                    num_threads=4,
+                )
+            sanity_check_dataset_robot_compatibility(dataset, robot, FPS, combine_feature_dicts(*feature_dicts))
+        else:
+            # Create empty dataset or load existing saved episodes
+            sanity_check_dataset_name(HF_REPO_ID, None)
+            dataset = LeRobotDataset.create(
+                repo_id=HF_REPO_ID,
+                fps=FPS,
+                root=DATA_DIR+HF_REPO_ID,
+                robot_type=robot.name,
+                features=combine_feature_dicts(*feature_dicts),
+                use_videos=True,
+                # image_writer_processes=cfg.dataset.num_image_writer_processes,
+                image_writer_threads=4,
+                # batch_encoding_size=cfg.dataset.video_encoding_batch_size,
+            )
 
 
-    # Connect the robot and teleoperator
-    robot.connect()
-    auto_teleop.connect()
+        # Connect the robot and teleoperator
+        robot.connect()
+        auto_teleop.connect()
 
-    # Initialize the keyboard listener and rerun visualization 
-    init_rerun(session_name="gamepad_piper_record")
+        # Initialize the keyboard listener and rerun visualization 
+        init_rerun(session_name="gamepad_piper_record")
 
-    if not robot.is_connected or not auto_teleop.is_connected:
-        raise ValueError("Robot or teleop is not connected!")
+        if not robot.is_connected or not auto_teleop.is_connected:
+            raise ValueError("Robot or teleop is not connected!")
 
-    upper_pose, lower_pose = _load_base_poses(POINTS_PATH)
+        upper_pose, lower_pose = _load_base_poses(POINTS_PATH)
 
-    print(f"Starting record loop in {CONTROL_MODE} mode with auto teleop...")
-    episode_idx = 0
-    while episode_idx < NUM_EPISODES and not events.get("stop_recording", False):
-        print(f"\n=== Episode {episode_idx + 1}/{NUM_EPISODES} ===")
-        log_say(f"Recording episode {episode_idx + 1} of {NUM_EPISODES}")
-        #upper_pose 右边5个，左边4个，lower_pose 右边5个，左边3个。
-        base_pose = upper_pose if episode_idx < 9 else lower_pose
-        if episode_idx in [0,1,2,3,4]:
-            y_offset = -0.06
-            temp=episode_idx%5
-        elif episode_idx in [9,10,11,12,13]:
-            y_offset = -0.06
-            temp=(episode_idx-9)%5
-        elif episode_idx in [14,15,16,17]:
-            y_offset = 0.06
-            temp=(episode_idx-13)%5
-        elif episode_idx in [5,6,7,8]:
-            y_offset = 0.06
-            temp=episode_idx%5+1
+        print(f"Starting record loop in {CONTROL_MODE} mode with auto teleop...")
+        episode_idx = 0
+        with VideoEncodingManager(dataset):
+            while episode_idx < NUM_EPISODES and not events.get("stop_recording", False):
+                print(f"\n=== Episode {episode_idx + 1}/{NUM_EPISODES} ===")
+                log_say(f"Recording episode {episode_idx + 1} of {NUM_EPISODES}")
+                #upper_pose 右边5个，左边4个，lower_pose 右边5个，左边3个。
+                base_pose = upper_pose if episode_idx < 9 else lower_pose
+                if episode_idx in [0,1,2,3,4]:
+                    y_offset = -0.06
+                    temp=episode_idx%5
+                elif episode_idx in [9,10,11,12,13]:
+                    y_offset = -0.06
+                    temp=(episode_idx-9)%5
+                elif episode_idx in [14,15,16,17]:
+                    y_offset = 0.06
+                    temp=(episode_idx-13)%5
+                elif episode_idx in [5,6,7,8]:
+                    y_offset = 0.06
+                    temp=episode_idx%5+1
 
-        plan = build_episode_plan(base_pose=base_pose, y_offset=y_offset*temp, fps=FPS)
-        auto_teleop.start_episode(plan)
+                plan = build_episode_plan(base_pose=base_pose, y_offset=y_offset*temp, fps=FPS)
+                auto_teleop.start_episode(plan)
 
-        teleop_action_processor.reset()
-        robot_ee_to_joints_processor.reset()
-        robot_joints_to_ee_pose.reset()
-        robot_info_processor.reset()
+                teleop_action_processor.reset()
+                robot_ee_to_joints_processor.reset()
+                robot_joints_to_ee_pose.reset()
+                robot_info_processor.reset()
+                # Main record loop
+                record_loop(
+                    robot=robot,
+                    events=events,
+                    fps=FPS,
+                    teleop=auto_teleop,
+                    dataset=dataset,
+                    control_time_s=EPISODE_TIME_SEC,
+                    single_task=TASK_DESCRIPTION,
+                    display_data=True,
+                    teleop_action_processor=teleop_action_processor,
+                    robot_action_processor=robot_ee_to_joints_processor,
+                    robot_observation_processor=robot_joints_to_ee_pose,
+                    robot_info_processor=robot_info_processor
+                )
 
-        # Main record loop
-        record_loop(
-            robot=robot,
-            events=events,
-            fps=FPS,
-            teleop=auto_teleop,
-            dataset=dataset,
-            control_time_s=EPISODE_TIME_SEC,
-            single_task=TASK_DESCRIPTION,
-            display_data=True,
-            teleop_action_processor=teleop_action_processor,
-            robot_action_processor=robot_ee_to_joints_processor,
-            robot_observation_processor=robot_joints_to_ee_pose,
-            robot_info_processor=robot_info_processor
-        )
+                # Reset the environment if not stopping or re-recording
+                if not events["stop_recording"] and (episode_idx < NUM_EPISODES - 1 or events["rerecord_episode"]):
+                    log_say("Reset the environment")
+                    #每个新的episode重置robot的状态
+                    robot.open_gripper()
+                    log_say("夹爪打开")
+                    precise_sleep(2)
+                    log_say("precise_sleep 2s")
+                    robot.reset()
+                    log_say("机器人重置")
+                    precise_sleep(3)
+                    auto_teleop.reset()
 
-        # Reset the environment if not stopping or re-recording
-        if not events["stop_recording"] and (episode_idx < NUM_EPISODES - 1 or events["rerecord_episode"]):
-            log_say("Reset the environment")
-            #每个新的episode重置robot的状态
-            robot.open_gripper()
-            log_say("夹爪打开")
-            precise_sleep(2)
-            log_say("precise_sleep 2s")
-            robot.reset()
-            log_say("机器人重置")
-            precise_sleep(3)
-            auto_teleop.reset()
+                    teleop_action_processor.reset()
+                    robot_ee_to_joints_processor.reset()
+                    robot_joints_to_ee_pose.reset()
+                    robot_info_processor.reset()
 
-            teleop_action_processor.reset()
-            robot_ee_to_joints_processor.reset()
-            robot_joints_to_ee_pose.reset()
-            robot_info_processor.reset()
+                    #因为已经重置了机器人和手柄，所以这里不需要再使用手柄操作重置过程
+                    # record_loop(
+                    #     robot=robot,
+                    #     events=events,
+                    #     fps=FPS,
+                    #     teleop=None,
+                    #     control_time_s=RESET_TIME_SEC,
+                    #     single_task=TASK_DESCRIPTION,
+                    #     display_data=True,
+                    #     teleauto_teleopop_action_processor=teleop_action_processor,
+                    #     robot_action_processor=robot_ee_to_joints_processor,
+                    #     robot_observation_processor=robot_joints_to_ee_pose,
+                    #     robot_info_processor=robot_info_processor
+                    # )
 
-            #因为已经重置了机器人和手柄，所以这里不需要再使用手柄操作重置过程
-            # record_loop(
-            #     robot=robot,
-            #     events=events,
-            #     fps=FPS,
-            #     teleop=None,
-            #     control_time_s=RESET_TIME_SEC,
-            #     single_task=TASK_DESCRIPTION,
-            #     display_data=True,
-            #     teleop_action_processor=teleop_action_processor,
-            #     robot_action_processor=robot_ee_to_joints_processor,
-            #     robot_observation_processor=robot_joints_to_ee_pose,
-            #     robot_info_processor=robot_info_processor
-            # )
+                if events["rerecord_episode"]:
+                    log_say("Re-recording episode")
+                    events["rerecord_episode"] = False
+                    events["exit_early"] = False
+                    dataset.clear_episode_buffer()
+                    continue
 
-        if events["rerecord_episode"]:
-            log_say("Re-recording episode")
-            events["rerecord_episode"] = False
-            events["exit_early"] = False
-            dataset.clear_episode_buffer()
-            continue
-
-        # Save episode
-        dataset.save_episode()
-        episode_idx += 1
-
-    # Clean up
-    log_say("Stop recording")
-    robot.disconnect()
-    auto_teleop.disconnect()
-    listener.stop()
-
-    dataset.finalize()
-    # dataset.push_to_hub()
-
+                # Save episode
+                dataset.save_episode()
+                episode_idx += 1
+    finally:
+        log_say("Stop recording", blocking=True)
+        # Clean up
+        if dataset:
+            # dataset.clear_episode_buffer()
+            dataset.finalize()
+        if robot.is_connected:
+            robot.disconnect()
+        if auto_teleop and auto_teleop.is_connected:
+            auto_teleop.disconnect()
+        if not is_headless() and listener:
+            listener.stop()
+        # if push_to_hub:
+        #     dataset.push_to_hub(tags=cfg.dataset.tags, private=cfg.dataset.private)
+        log_say("Exiting")
+    return dataset
 
 if __name__ == "__main__":
     main()
