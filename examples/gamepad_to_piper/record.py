@@ -38,7 +38,7 @@ from lerobot.processor.piper_processor import (
     DeltaBoundsAndSafety,
     EEDeltaToAbsolute,
     ForwardKinematicsJointsToEE,
-    InverseKinematicsEEToJoints,
+    InverseKinematicsEEToJoints, 
     JointDeltaToAbsolute,
     JointDeltaToReverseObservationProcessorStep,
     RobotInfoProcessorStep,
@@ -54,7 +54,7 @@ from lerobot.utils.utils import log_say, init_logging
 from lerobot.utils.visualization_utils import init_rerun
 from lerobot.motors.piper import MOTOR_NAMES, PIPER_SPECS, MOTOR_NAMES_WITH_GRIPPER
 
-NUM_EPISODES = 20
+NUM_EPISODES = 40
 FPS = 30
 EPISODE_TIME_SEC = 3600
 RESET_TIME_SEC = 0.1
@@ -145,7 +145,7 @@ def main():
                     motor_names=MOTOR_NAMES,
                     use_latched_reference=False,
                 ),
-                InverseKinematicsEEToJoints(
+                InverseKinematicsEEToJoints( 
                     kinematics=kinematics_solver,
                     motor_names=MOTOR_NAMES,
                     joint_limits=PIPER_SPECS["joint_limits"]
@@ -218,7 +218,7 @@ def main():
         dataset = LeRobotDataset(
                 repo_id=HF_REPO_ID,
                 root=DATA_DIR+HF_REPO_ID,
-                batch_encoding_size=3,
+                batch_encoding_size=1,
             )
         
         # dataset = LeRobotDataset.create(
