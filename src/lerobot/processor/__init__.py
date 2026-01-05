@@ -30,6 +30,7 @@ from .core import (
 )
 from .delta_action_processor import MapDeltaActionToRobotActionStep, MapTensorToDeltaActionDictStep
 from .device_processor import DeviceProcessorStep
+from .dimension_selector_processor import DimensionSelectorProcessorStep
 from .factory import (
     make_default_processors,
     make_default_robot_action_processor,
@@ -86,8 +87,14 @@ from .policy_robot_bridge import (
     PolicyActionToRobotActionProcessorStep,
     RobotActionToPolicyActionProcessorStep,
 )
+from .relative_action_processor import (
+    AbsoluteToRelativeActionProcessorStep,
+    RelativeToAbsoluteActionProcessorStep,
+)
 from .rename_processor import RenameObservationsProcessorStep
+from .rotate6d_processor import EulerToRotate6DProcessorStep, QuatToRotate6DProcessorStep
 from .tokenizer_processor import TokenizerProcessorStep
+
 
 __all__ = [
     "ActionProcessorStep",
@@ -97,9 +104,11 @@ __all__ = [
     "batch_to_transition",
     "create_transition",
     "DeviceProcessorStep",
+    "DimensionSelectorProcessorStep",
     "DoneProcessorStep",
     "EnvAction",
     "EnvTransition",
+    "EulerToRotate6DProcessorStep",
     "GripperPenaltyProcessorStep",
     "hotswap_stats",
     "IdentityProcessorStep",
@@ -123,6 +132,7 @@ __all__ = [
     "ProcessorKwargs",
     "ProcessorStep",
     "ProcessorStepRegistry",
+    "QuatToRotate6DProcessorStep",
     "RobotAction",
     "RobotActionProcessorStep",
     "RobotObservation",
@@ -153,4 +163,7 @@ __all__ = [
     "PoseDeltaToReverseObservationProcessorStep",
     "RobotInfoProcessorStep",
     "PoseDeltaToReverseObservationLocalProcessorStep",
+    # Relative action processors
+    "AbsoluteToRelativeActionProcessorStep",
+    "RelativeToAbsoluteActionProcessorStep",
 ]
