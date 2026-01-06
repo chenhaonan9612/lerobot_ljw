@@ -82,8 +82,19 @@ class RunningStats:
 
         variance = self._mean_of_squares - self._mean**2
         stddev = np.sqrt(np.maximum(0, variance))
-        q01, q99 = self._compute_quantiles([0.01, 0.99])
-        return NormStats(mean=self._mean, std=stddev, q01=q01, q99=q99)
+        q01, q10, q50, q90, q99 = self._compute_quantiles([0.01, 0.10, 0.50, 0.90, 0.99])
+        
+        # Return extended statistics matching LeRobot format
+        stats = NormStats(mean=self._mean, std=stddev, q01=q01, q99=q99)
+        # Add additional fields dynamically
+        stats.min = self._min
+        stats.max = self._max
+        stats.q10 = q10
+        stats.q50 = q50
+        stats.q90 = q90
+        stats.count = self._count
+        
+        return stats
 
     def _adjust_histograms(self):
         """Adjust histograms when min or max changes."""
