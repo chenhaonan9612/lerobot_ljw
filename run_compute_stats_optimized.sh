@@ -9,7 +9,7 @@
 # 
 # 预计速度提升：从 6.30秒/批次 -> 约 0.5-1秒/批次 (6-12倍提速)
 
-python src/lerobot/scripts/compute_norm_stats.py \
+python src/lerobot/scripts/compute_norm_stats_v2.py \
     --policy.type=pi05 \
     --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled \
     --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \

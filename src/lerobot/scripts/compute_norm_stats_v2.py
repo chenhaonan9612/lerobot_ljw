@@ -243,7 +243,7 @@ def main(
     
     # Estimate samples for image data using LeRobot's heuristic
     if max_image_samples is None:
-        max_image_samples = estimate_num_samples(dataset_len)
+        max_image_samples = estimate_num_samples(dataset_len, max_num_samples=dataset_len)
     
     logging.info(f"Dataset size: {dataset_len}")
     logging.info(f"Image/video sampling: {max_image_samples} frames")
