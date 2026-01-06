@@ -12,7 +12,7 @@ import numpy as np
 import torch
 import tqdm
 import tyro
-
+from lerobot.configs import parser
 from lerobot.configs.train import TrainPipelineConfig
 from lerobot.datasets.factory import make_dataset
 from lerobot.policies.factory import make_pre_post_processors
@@ -129,7 +129,7 @@ def create_torch_dataloader(
 
     return data_loader, num_batches
 
-
+@parser.wrap()
 def main(
     cfg: TrainPipelineConfig,
     max_frames: int | None = None,
@@ -200,4 +200,4 @@ def main(
 
 
 if __name__ == "__main__":
-    tyro.cli(main)
+    main()

@@ -18,12 +18,11 @@ python src/lerobot/scripts/lerobot_train.py\
  --save_freq=4000
 
 python src/lerobot/scripts/compute_norm_stats.py\
+ --policy.type=pi05 \
  --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled \
  --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \
- --policy.type=pi05 \
  --policy.repo_id=lerobot/pi05_base \
  --policy.pretrained_path=lerobot/pi05_base \
- --policy.compile_model=true \
  --policy.gradient_checkpointing=true \
  --policy.dtype=bfloat16 \
  --policy.device=cuda \
