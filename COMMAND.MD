@@ -17,7 +17,7 @@ python src/lerobot/scripts/lerobot_train.py\
  --batch_size=32 \
  --save_freq=4000
 
-python src/lerobot/scripts/compute_norm_stats.py\
+python src/lerobot/scripts/compute_norm_stats_without_image.py.py\
  --policy.type=pi05 \
  --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled \
  --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \

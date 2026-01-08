@@ -319,10 +319,12 @@ def make_pre_post_processors(
 
     elif isinstance(policy_cfg, PI05Config):
         from lerobot.policies.pi05.processor_pi05 import make_pi05_pre_post_processors
-
+        #因为有将绝对值转换为相对值的操作，所以需要更新dataset_stats
+        dataset_stats=kwargs.get("dataset_stats")
+        
         processors = make_pi05_pre_post_processors(
             config=policy_cfg,
-            dataset_stats=kwargs.get("dataset_stats"),
+            dataset_stats=dataset_stats,
         )
 
     elif isinstance(policy_cfg, SACConfig):

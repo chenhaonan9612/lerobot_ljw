@@ -27,6 +27,9 @@ from lerobot.policies.pi05.modeling_pi05 import pad_vector
 from lerobot.processor import (
     AddBatchDimensionProcessorStep,
     DeviceProcessorStep,
+    DimensionSelectorProcessorStep,
+    AbsoluteToRelativeActionProcessorStep,
+    RelativeToAbsoluteActionProcessorStep,  # Convert delta to robot action
     NormalizerProcessorStep,
     PolicyAction,
     PolicyProcessorPipeline,
@@ -105,33 +108,42 @@ def make_pi05_pre_post_processors(
     PolicyProcessorPipeline[PolicyAction, PolicyAction],
 ]:
     """
-    Constructs pre-processor and post-processor pipelines for the PI0 policy.
+    Constructs pre-processor and post-processor pipelines for the PI05 policy.
 
     The pre-processing pipeline prepares input data for the model by:
     1. Renaming features to match pretrained configurations.
-    2. Normalizing input and output features based on dataset statistics.
-    3. Adding a batch dimension.
-    4. Appending a newline character to the task description for tokenizer compatibility.
-    5. Tokenizing the text prompt using the PaliGemma tokenizer.
-    6. Moving all data to the specified device.
+    2. Selecting specific dimensions from input tensors.
+    3. Converting tensor output to delta action dictionary format.
+    4. Normalizing input and output features based on dataset statistics.
+    5. Adding a batch dimension.
+    6. Appending a newline character to the task description for tokenizer compatibility.
+    7. Tokenizing the text prompt using the PaliGemma tokenizer.
+    8. Moving all data to the specified device.
 
     The post-processing pipeline handles the model's output by:
     1. Moving data to the CPU.
     2. Unnormalizing the output features to their original scale.
+    3. Converting delta actions to robot action format for execution.
 
     Args:
-        config: The configuration object for the PI0 policy.
+        config: The configuration object for the PI05 policy.
         dataset_stats: A dictionary of statistics for normalization.
         preprocessor_kwargs: Additional arguments for the pre-processor pipeline.
         postprocessor_kwargs: Additional arguments for the post-processor pipeline.
 
     Returns:
-        A tuple containing the configured pre-processor and post-processor pipelines.
+        A tuple containing the configured pre-processor and post-processor pipeli
     """
-
     # Add remaining processors
     input_steps: list[ProcessorStep] = [
         RenameObservationsProcessorStep(rename_map={}),  # To mimic the same processor as pretrained one
+        DimensionSelectorProcessorStep(
+            targets={
+                "action": {"start_dim": 7, "end_dim": None},
+                "observation.state": {"start_dim": 0, "end_dim": 7},
+            }
+        ),  # Select dimensions from input
+        AbsoluteToRelativeActionProcessorStep(),  # Convert tensor to delta action dict
         AddBatchDimensionProcessorStep(),
         # NOTE: NormalizerProcessorStep MUST come before Pi05PrepareStateTokenizerProcessorStep
         # because the tokenizer step expects normalized state in [-1, 1] range for discretization
@@ -154,6 +166,7 @@ def make_pi05_pre_post_processors(
         UnnormalizerProcessorStep(
             features=config.output_features, norm_map=config.normalization_mapping, stats=dataset_stats
         ),
+        RelativeToAbsoluteActionProcessorStep(),  # Convert delta to robot action
         DeviceProcessorStep(device="cpu"),
     ]
 
