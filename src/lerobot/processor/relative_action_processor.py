@@ -54,13 +54,8 @@ class AbsoluteToRelativeActionProcessorStep(ProcessorStep):
         # Convert all action dimensions to relative
         step = AbsoluteToRelativeActionProcessorStep()
         
-        # Only convert first 6 dimensions (position/orientation) to relative,
-        # leaving gripper (index 6) as absolute
-        step = AbsoluteToRelativeActionProcessorStep()
     """
-    
-    state_indices: list[int] | None = None
-    
+
     def __call__(self, transition: EnvTransition) -> EnvTransition:
         """
         Convert absolute actions to relative actions.
@@ -98,11 +93,12 @@ class AbsoluteToRelativeActionProcessorStep(ProcessorStep):
         # action: (B, D) or (B, T, D) where T is time horizon
         # state: (B, D) - current state at current timestep
         
-        if action.ndim == 3 and current_state.ndim == 2:
-            # Expand state to match action's time dimension: (B, D) -> (B, 1, D)
-            # For relative action, we compute relative to the current state
-            current_state_expanded = current_state.unsqueeze(1)
-            # Broadcast will handle (B, 1, D) with (B, T, D)
+        if action.ndim - current_state.ndim == 1:
+            # Expand state to match action's time dimension: (B, D) -> (B, T, D)
+            # First add time dimension: (B, D) -> (B, 1, D)
+            # Then repeat along time dimension to match action's first dim
+            T = action.shape[0]  # Get time horizon from action
+            current_state_expanded = current_state.unsqueeze(0).repeat(T, 1)
         elif action.ndim == 2 and current_state.ndim == 2:
             current_state_expanded = current_state
         else:
@@ -164,8 +160,10 @@ class RelativeToAbsoluteActionProcessorStep(ProcessorStep):
         current_state = current_state.to(device)
         
         # Handle different tensor dimensions
-        if action.ndim == 3 and current_state.ndim == 2:
-            current_state_expanded = current_state.unsqueeze(1)
+        if action.ndim - current_state.ndim == 1:
+            # Expand state to match action's time dimension: (B, D) -> (B, T, D)
+            T = action.shape[0]  # Get time horizon from action
+            current_state_expanded = current_state.unsqueeze(0).repeat(T, 1)
         elif action.ndim == 2 and current_state.ndim == 2:
             current_state_expanded = current_state
         else:

@@ -71,7 +71,7 @@ class DimensionSelectorProcessorStep(ProcessorStep):
 
     def __post_init__(self):
         if self.targets is None:
-            self.targets = ["action", f"observation.{OBS_STATE}"]
+            self.targets = ["action", OBS_STATE]
         
         # Normalize targets to dict format
         if isinstance(self.targets, list):
@@ -100,19 +100,48 @@ class DimensionSelectorProcessorStep(ProcessorStep):
     def _slice_target(self, data: Any, target: str, start_dim: int, end_dim: int | None):
         parts = target.split(".")
         current = data
-        
+
         # Navigate to the parent of the leaf key
         for part in parts[:-1]:
-            if isinstance(current, dict) and part in current:
-                current = current[part]
+            if isinstance(current, dict):
+                # Try both string key and TransitionKey enum
+                if part in current:
+                    current = current[part]
+                elif hasattr(TransitionKey, part.upper()) and TransitionKey(part) in current:
+                    current = current[TransitionKey(part)]
+                else:
+                    # Key path not found, skip
+                    return
             else:
-                # Key path not found, skip
                 return
 
         leaf_key = parts[-1]
-        if isinstance(current, dict) and leaf_key in current:
-            tensor1 = current[leaf_key]
-            
+        if isinstance(current, dict):
+            # Try both string key and direct key
+            actual_key = None
+            if leaf_key in current:
+                actual_key = leaf_key
+            elif hasattr(TransitionKey, leaf_key.upper()):
+                try:
+                    enum_key = TransitionKey(leaf_key)
+                    if enum_key in current:
+                        actual_key = enum_key
+                except ValueError:
+                    pass
+
+            # Special handling for observation keys:
+            # If leaf_key is "state" and not found, try the full target as the key
+            # This handles cases where observation dict uses "observation.state" as key
+            if actual_key is None and len(parts) > 1:
+                # Check if the full target (e.g., "observation.state") exists as a key
+                if target in current:
+                    actual_key = target
+
+            if actual_key is None:
+                return
+
+            tensor1 = current[actual_key]
+
             # Ensure tensor
             if not isinstance(tensor1, torch.Tensor):
                 try:
@@ -120,7 +149,7 @@ class DimensionSelectorProcessorStep(ProcessorStep):
                 except Exception:
                     # If conversion fails, skip
                     return
-            
+
             # Check dimensions
             if tensor1.ndim == 0:
                  return
@@ -130,8 +159,8 @@ class DimensionSelectorProcessorStep(ProcessorStep):
                 sliced = tensor1[..., start_dim:]
             else:
                 sliced = tensor1[..., start_dim : end_dim]
-                
-            current[leaf_key] = sliced
+
+            current[actual_key] = sliced
 
     def get_config(self) -> dict[str, Any]:
         """Returns configuration for serialization."""
