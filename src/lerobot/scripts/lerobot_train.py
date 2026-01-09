@@ -239,6 +239,8 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
     if (cfg.policy.pretrained_path and not cfg.resume) or not cfg.policy.pretrained_path:
         # Only provide dataset_stats when not resuming from saved processor state
         processor_kwargs["dataset_stats"] = dataset.meta.stats
+        # Provide dataset_repo_id to load external stats if available
+        processor_kwargs["dataset_repo_id"] = dataset.meta.repo_id
 
     # For SARM, always provide dataset_meta for progress normalization
     if cfg.policy.type == "sarm":

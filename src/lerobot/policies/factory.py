@@ -17,7 +17,9 @@
 from __future__ import annotations
 
 import importlib
+import json
 import logging
+from pathlib import Path
 from typing import Any, TypedDict
 
 import torch
@@ -194,6 +196,7 @@ class ProcessorConfigKwargs(TypedDict, total=False):
         preprocessor_overrides: A dictionary of overrides for the preprocessor configuration.
         postprocessor_overrides: A dictionary of overrides for the postprocessor configuration.
         dataset_stats: Dataset statistics for normalization.
+        dataset_repo_id: Dataset repository ID for loading external stats files.
     """
 
     preprocessor_config_filename: str | None
@@ -201,6 +204,73 @@ class ProcessorConfigKwargs(TypedDict, total=False):
     preprocessor_overrides: dict[str, Any] | None
     postprocessor_overrides: dict[str, Any] | None
     dataset_stats: dict[str, dict[str, torch.Tensor]] | None
+    dataset_repo_id: str | None
+
+
+def _load_external_stats(
+    policy_type: str,
+    dataset_repo_id: str,
+    dataset_stats: dict[str, dict[str, torch.Tensor]] | None,
+) -> dict[str, dict[str, torch.Tensor]] | None:
+    """
+    Load external normalization statistics for policies like PI05 that require
+    stats computed with processor-specific transformations (e.g., dimension selection,
+    absolute-to-relative conversion).
+
+    This function attempts to load a stats file from the default path:
+    `norm_states/{policy_type}/{dataset_repo_id}/stats.json`
+
+    The loaded stats are merged with the existing dataset_stats. Loaded stats take
+    precedence for matching keys.
+
+    Args:
+        policy_type: The policy type (e.g., "pi05").
+        dataset_repo_id: The dataset repository ID (e.g., "org/dataset_name").
+        dataset_stats: Existing dataset statistics to merge with.
+
+    Returns:
+        Merged dataset statistics, or original dataset_stats if file doesn't exist.
+    """
+    if dataset_stats is None:
+        dataset_stats = {}
+
+    # Construct the path to the external stats file
+    # Path format: norm_states/{policy_type}/{dataset_repo_id}/stats.json
+    stats_path = Path("norm_states") / policy_type / dataset_repo_id / "stats.json"
+
+    if not stats_path.exists():
+        logging.debug(f"External stats file not found at {stats_path}, using original dataset_stats")
+        return dataset_stats
+
+    try:
+        with open(stats_path, "r") as f:
+            external_stats = json.load(f)
+
+        logging.info(f"Loading external stats from {stats_path}")
+
+        # Convert JSON stats to torch.Tensor format expected by processors
+        # JSON format: {"action": {"mean": [1.0, 2.0], ...}, ...}
+        # Torch format: {"action": {"mean": tensor([1.0, 2.0]), ...}, ...}
+        merged_stats = {}
+        for key, value in dataset_stats.items():
+            merged_stats[key] = value
+
+        for key, value in external_stats.items():
+            # Convert lists to tensors
+            tensor_stats = {}
+            for stat_name, stat_value in value.items():
+                if isinstance(stat_value, list):
+                    tensor_stats[stat_name] = torch.tensor(stat_value, dtype=torch.float32)
+                else:
+                    tensor_stats[stat_name] = stat_value
+            merged_stats[key] = tensor_stats
+
+        logging.info(f"Successfully loaded and merged stats for keys: {list(external_stats.keys())}")
+        return merged_stats
+
+    except Exception as e:
+        logging.warning(f"Failed to load external stats from {stats_path}: {e}. Using original dataset_stats")
+        return dataset_stats
 
 
 def make_pre_post_processors(
@@ -276,6 +346,18 @@ def make_pre_post_processors(
             ),
         )
 
+    # Load external stats if available (computed with processor-specific transformations)
+    # This applies to all policy types: stats from norm_states/{policy_type}/{dataset_repo_id}/stats.json
+    dataset_stats = kwargs.get("dataset_stats")
+    dataset_repo_id = kwargs.get("dataset_repo_id")
+
+    if dataset_repo_id:
+        kwargs["dataset_stats"] = _load_external_stats(
+            policy_type=policy_cfg.type,
+            dataset_repo_id=dataset_repo_id,
+            dataset_stats=dataset_stats,
+        )
+
     # Create a new processor based on policy type
     if isinstance(policy_cfg, TDMPCConfig):
         from lerobot.policies.tdmpc.processor_tdmpc import make_tdmpc_pre_post_processors
@@ -319,12 +401,10 @@ def make_pre_post_processors(
 
     elif isinstance(policy_cfg, PI05Config):
         from lerobot.policies.pi05.processor_pi05 import make_pi05_pre_post_processors
-        #因为有将绝对值转换为相对值的操作，所以需要更新dataset_stats
-        dataset_stats=kwargs.get("dataset_stats")
-        
+
         processors = make_pi05_pre_post_processors(
             config=policy_cfg,
-            dataset_stats=dataset_stats,
+            dataset_stats=kwargs.get("dataset_stats"),
         )
 
     elif isinstance(policy_cfg, SACConfig):
