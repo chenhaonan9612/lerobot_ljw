@@ -35,6 +35,9 @@ class TianRobotROS2Config(RobotConfig):
     This configuration connects to a TianRobot that is already running
     a ROS2 interface, subscribing to state topics and publishing to
     command topics.
+
+    Uses subprocess mode to communicate with ROS2 (Python 3.12) from
+    LeRobot (Python 3.10) via stdin/stdout JSON protocol.
     """
 
     # ROS2 namespace for the arm (e.g., "right_arm", "left_arm")
@@ -52,3 +55,7 @@ class TianRobotROS2Config(RobotConfig):
 
     # Maximum relative target for safety (in motor units)
     max_relative_target: float = 100.0
+
+    # ROS2 subprocess configuration
+    ros2_setup_path: str = "/opt/ros/jazzy/setup.bash"
+    ros2_python_cmd: str = "python3"
