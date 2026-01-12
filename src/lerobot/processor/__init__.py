@@ -159,7 +159,7 @@ __all__ = [
     "VanillaObservationProcessorStep",
     # Piper specific processors
     "DeltaBoundsAndSafety",
-    "EEReferenceAndDelta",
+    "EEDeltaToAbsolute",
     "ForwardKinematicsJointsToEE",
     "InverseKinematicsEEToJoints",
     "JointDeltaToAbsolute",

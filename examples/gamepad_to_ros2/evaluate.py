@@ -42,21 +42,18 @@ from lerobot.processor.converters import (
 from lerobot.scripts.lerobot_record import record_loop
 from lerobot.teleoperators.gamepad.configuration_gamepad import GamepadTeleopConfig
 from lerobot.teleoperators.gamepad.teleop_gamepad import GamepadTeleop
-from lerobot.model.piper_kinematics import PiperKinematics
 from lerobot.processor.piper_processor import (
     DeltaBoundsAndSafety,
-    EEDeltaToAbsolute,
-    ForwardKinematicsJointsToEE,
-    InverseKinematicsEEToJoints,
     JointDeltaToAbsolute,
 )
+from lerobot.processor.ros2_processor import EEDeltaToAbsoluteFromObservation
 from lerobot.robots.tian_robot_ros2.config_tian_robot_ros2 import TianRobotROS2Config
 from lerobot.robots.tian_robot_ros2.tian_robot_ros2 import TianRobotROS2
 from lerobot.utils.control_utils import init_keyboard_listener
 from lerobot.utils.robot_utils import precise_sleep
 from lerobot.utils.utils import log_say, init_logging
 from lerobot.utils.visualization_utils import init_rerun
-from lerobot.motors.piper import MOTOR_NAMES, PIPER_SPECS
+from lerobot.motors.piper import PIPER_SPECS, MOTOR_NAMES_WITH_GRIPPER
 
 # Default configuration
 NUM_EPISODES = 5
@@ -103,12 +100,6 @@ def main():
     # Initialize robot
     robot = TianRobotROS2(robot_config)
 
-    # Create kinematics solver
-    kinematics_solver = PiperKinematics(
-        urdf_path="./asset/urdf/piper/piper.urdf",
-        target_link_name="link6",
-    )
-
     # Create teleoperator (for intervention)
     teleop_config = GamepadTeleopConfig(
         use_gripper=True,
@@ -129,9 +120,9 @@ def main():
                     max_gripper_delta=0.25,
                 ),
                 JointDeltaToAbsolute(
-                    motor_names=MOTOR_NAMES,
+                    motor_names=MOTOR_NAMES_WITH_GRIPPER,
                     max_delta=0.05,
-                    joint_limits=PIPER_SPECS["joint_limits"],
+                    joint_limits=dict(PIPER_SPECS["joint_limits"], **PIPER_SPECS["gripper_limits"]),
                 ),
             ],
             to_transition=robot_action_observation_to_transition,
@@ -148,13 +139,10 @@ def main():
                     max_rotation_delta=4,
                     max_gripper_delta=0.25,
                 ),
-                EEDeltaToAbsolute(
-                    kinematics=kinematics_solver,
-                    motor_names=MOTOR_NAMES,
+                EEDeltaToAbsoluteFromObservation(
                     use_latched_reference=False,
                 ),
-                # Note: InverseKinematicsEEToJoints is NOT needed here
-                # because ROS2 handles IK internally when we send pose commands
+                # Note: ROS2 handles IK internally when we send pose commands
             ],
             to_transition=robot_action_observation_to_transition,
             to_output=transition_to_robot_action,
@@ -162,14 +150,9 @@ def main():
 
     robot_action_processor = make_default_robot_action_processor()
 
-    # Observation processor: joint positions -> EE pose
+    # Observation processor: pass-through, EE pose already in observation from ROS2
     robot_observation_processor = RobotProcessorPipeline[RobotObservation, RobotObservation](
-        steps=[
-            ForwardKinematicsJointsToEE(
-                kinematics=kinematics_solver,
-                motor_names=MOTOR_NAMES,
-            )
-        ],
+        steps=[],  # No processing needed, EE pose is already in observation from ROS2
         to_transition=observation_to_transition,
         to_output=transition_to_observation,
     )
