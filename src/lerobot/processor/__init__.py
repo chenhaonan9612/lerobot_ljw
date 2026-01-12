@@ -92,6 +92,11 @@ from .relative_action_processor import (
     RelativeToAbsoluteActionProcessorStep,
 )
 from .rename_processor import RenameObservationsProcessorStep
+from .ros2_processor import (
+    EEDeltaToAbsoluteFromObservation,
+    EEPoseToJointsForRecording,
+    AddObservationEEPoseToAction,
+)
 from .rotate6d_processor import EulerToRotate6DProcessorStep, QuatToRotate6DProcessorStep
 from .tokenizer_processor import TokenizerProcessorStep
 
@@ -163,6 +168,10 @@ __all__ = [
     "PoseDeltaToReverseObservationProcessorStep",
     "RobotInfoProcessorStep",
     "PoseDeltaToReverseObservationLocalProcessorStep",
+    # ROS2 specific processors
+    "EEDeltaToAbsoluteFromObservation",
+    "EEPoseToJointsForRecording",
+    "AddObservationEEPoseToAction",
     # Relative action processors
     "AbsoluteToRelativeActionProcessorStep",
     "RelativeToAbsoluteActionProcessorStep",
