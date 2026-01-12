@@ -130,7 +130,9 @@ class EEDeltaToAbsoluteFromObservation(RobotActionProcessorStep):
         new_xyz = ref_xyz + np.array([delta_x, delta_y, delta_z])
 
         # 应用旋转增量（将度转换为弧度）
-        current_rot = Rotation.from_quat(current_wxyz)
+        # current_wxyz 是 [w, x, y, z] 格式，需要转换为 [x, y, z, w] 格式供 scipy 使用
+        current_xyzw = np.array([current_wxyz[1], current_wxyz[2], current_wxyz[3], current_wxyz[0]])
+        current_rot = Rotation.from_quat(current_xyzw)
         delta_rot_euler = np.radians([delta_roll, delta_pitch, delta_yaw])
         delta_rot = Rotation.from_euler('xyz', delta_rot_euler)
 
