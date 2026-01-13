@@ -25,6 +25,7 @@ from ..utils import TeleopEvents
 from .configuration_gamepad import GamepadTeleopConfig
 
 from .gamepad_utils import PiperGamepadController
+from .miracle_gamepad_controller import MiracleGamepadController
 
 class GripperAction(IntEnum):
     CLOSE = 0
@@ -101,9 +102,11 @@ class GamepadTeleop(Teleoperator):
 
     def connect(self) -> None:
         # 根据 control_mode 选择控制器
-        if self.config.gamepad_type == "piper":
+        if self.config.gamepad_type == "miracle":
+            # 使用 MiracleGamepadController (仅支持 pose 模式)
+            self.gamepad = MiracleGamepadController()
+        elif self.config.gamepad_type == "piper":
             # 使用 PiperGamepadController 支持关节和位姿模式
-            
             self.gamepad = PiperGamepadController(control_mode=self.control_mode)
         else:
             # 使用传统的 GamepadController
@@ -120,20 +123,16 @@ class GamepadTeleop(Teleoperator):
         # Update the controller to get fresh inputs
         self.gamepad.update()
 
-        # 检查是否使用 PiperGamepadController
-        if isinstance(self.gamepad, PiperGamepadController):
-            # 同步 control_mode（手柄可能通过 Start 按钮切换了模式）
-            # if hasattr(self.gamepad, 'control_mode'):
-            #     self.control_mode = self.gamepad.control_mode
-            
-            # PiperGamepadController: 返回增量字典
+        # 检查是否使用 PiperGamepadController 或 MiracleGamepadController
+        if isinstance(self.gamepad, (PiperGamepadController, MiracleGamepadController)):
+            # PiperGamepadController/MiracleGamepadController: 返回增量字典
             deltas = self.gamepad.get_deltas()
-            
+
             # 获取夹爪增量
             if self.config.use_gripper:
                 gripper_delta = self.gamepad.get_gripper_delta()
                 deltas["gripper_delta"] = gripper_delta
-            
+
             return deltas
         else:
             # 传统 GamepadController: 返回 (delta_x, delta_y, delta_z)
