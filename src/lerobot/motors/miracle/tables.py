@@ -1,0 +1,72 @@
+#!/usr/bin/env python
+
+# Copyright 2025 The HuggingFace Inc. team. All rights reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""
+Control tables and configuration constants for Miracle robotic arm.
+
+This file defines the specifications and constants for the Miracle robot,
+which communicates via ROS2 Service.
+"""
+
+# Miracle robot specifications
+MIRACLE_SPECS = {
+    "num_joints": 7,  # 7 arm joints
+    "num_motors": 8,  # 7 joints + 1 gripper
+    "joint_limits": {
+        # Joint limits in radians (当前没有限制)
+        "joint_1": (-10000, 10000),   # -150.0, 150.0 degrees
+        "joint_2": (-10000, 10000),            # 0, 180.0 degrees
+        "joint_3": (-10000, 10000),          # -170, 0 degrees
+        "joint_4": (-10000, 10000),      # -100.0, 100.0 degrees
+        "joint_5": (-10000, 10000),        # -70.0, 70.0 degrees
+        "joint_6": (-10000, 10000),  # -120.0, 120.0 degrees
+        "joint_7": (-10000, 10000),           # Gripper: normalized 0-1
+    },
+    "gripper_limits": {"gripper": (0.0, 10.0)},  # 灵巧手，不同的姿势
+}
+
+# Motor names
+MOTOR_NAMES = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6", "joint_7"]
+
+# Motor IDs (for compatibility with MotorsBus interface)
+MOTOR_IDS = {
+    "joint_1": 1,
+    "joint_2": 2,
+    "joint_3": 3,
+    "joint_4": 4,
+    "joint_5": 5,
+    "joint_6": 6,
+    "joint_7": 7,
+    "gripper": 8
+}
+
+# Default positions
+DEFAULT_POSITIONS = {
+    "init": [0,1.56,0,-1.56,-1.52,0,0],  # Home position
+}
+
+# ROS2 Service timeout
+ROS2_SERVICE_TIMEOUT = 2.0  # seconds
+
+
+def get_joint_names(arm_namespace: str) -> list[str]:
+    """Generate joint names with arm namespace prefix."""
+    return [f"{arm_namespace}_joint{i}" for i in range(1, 8)]
+
+
+# MiracleRobot 的默认零点位姿 [x, y, z, roll, pitch, yaw, gripper]
+# 原始四元数 xyzw: [0.513666, 0.492683, 0.505794, 0.487426]
+MIRACLE_ZERO_POSE = [0.273367, -0.244208, 0.892534, 1.583985, -0.039335, 1.567921, 0.0]
