@@ -58,6 +58,19 @@ class GamepadTeleop(Teleoperator):
 
     @property
     def action_features(self) -> dict:
+        if self.gamepad_type == "miracle":
+            # MiracleGamepadController 使用 x_delta, y_delta 等键名
+            if self.config.use_gripper:
+                return {
+                    "x_delta": float, "y_delta": float, "z_delta": float,
+                    "roll_delta": float, "pitch_delta": float, "yaw_delta": float,
+                    "gripper_delta": float,
+                }
+            else:
+                return {
+                    "x_delta": float, "y_delta": float, "z_delta": float,
+                    "roll_delta": float, "pitch_delta": float, "yaw_delta": float,
+                }
         if self.gamepad_type != "piper":
             if self.config.use_gripper:
                 return {

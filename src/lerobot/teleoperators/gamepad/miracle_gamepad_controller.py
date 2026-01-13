@@ -206,7 +206,7 @@ class MiracleGamepadController(InputController):
         right_y = self._get_axis_value('right_y')
         hat = self._get_hat_value('dpad')
 
-        return {
+        deltas = {
             "x_delta": left_y * self.translation_delta_step * speed_factor,
             "y_delta": -left_x * self.translation_delta_step * speed_factor,
             "z_delta": -right_y * self.translation_delta_step * speed_factor,
@@ -214,6 +214,13 @@ class MiracleGamepadController(InputController):
             "pitch_delta": -hat[1] * self.rotation_delta_step * speed_factor,
             "yaw_delta": right_x * self.rotation_delta_step * speed_factor,
         }
+
+        # Log non-zero deltas
+        if any(abs(v) > 0.001 for v in deltas.values()):
+            logging.info(f"[Gamepad] xyz=({deltas['x_delta']:.4f}, {deltas['y_delta']:.4f}, {deltas['z_delta']:.4f}) "
+                        f"rpy=({deltas['roll_delta']:.2f}, {deltas['pitch_delta']:.2f}, {deltas['yaw_delta']:.2f})")
+
+        return deltas
 
     def get_gripper_delta(self) -> float:
         """Get gripper delta."""
