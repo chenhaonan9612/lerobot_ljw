@@ -81,8 +81,10 @@ from .piper_processor import (
     RobotInfoProcessorStep,
     JointDeltaToReverseObservationProcessorStep,
     PoseDeltaToReverseObservationProcessorStep,
-    PoseDeltaToReverseObservationLocalProcessorStep
+    PoseDeltaToReverseObservationLocalProcessorStep,
 )
+from lerobot.motors.piper.tables import PIPER_ZERO_POSE
+from lerobot.motors.miracle.tables import MIRACLE_ZERO_POSE
 from .policy_robot_bridge import (
     PolicyActionToRobotActionProcessorStep,
     RobotActionToPolicyActionProcessorStep,
@@ -168,6 +170,8 @@ __all__ = [
     "PoseDeltaToReverseObservationProcessorStep",
     "RobotInfoProcessorStep",
     "PoseDeltaToReverseObservationLocalProcessorStep",
+    "PIPER_ZERO_POSE",
+    "MIRACLE_ZERO_POSE",
     # ROS2 specific processors
     "EEDeltaToAbsoluteFromObservation",
     "EEPoseToJointsForRecording",

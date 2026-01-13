@@ -366,7 +366,12 @@ def record_loop(
         # Action can eventually be clipped using `max_relative_target`,
         # so action actually sent is saved in the dataset. action = postprocessor.process(action)
         # TODO(steven, pepijn, adil): we should use a pipeline step to clip the action, so the sent action is the action that we input to the robot.
-        _sent_action = robot.send_action(robot_action_to_send)
+        sent_action = robot.send_action(robot_action_to_send)
+
+        # Apply post processor to sent_action if provided
+        if "robot_action_post_processor" in kwargs and kwargs["robot_action_post_processor"] is not None:
+            post_action = kwargs["robot_action_post_processor"]((sent_action, obs))
+            action_values = {**action_values, **post_action}
 
         # Write to dataset
         if dataset is not None:

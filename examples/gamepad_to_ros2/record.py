@@ -142,14 +142,6 @@ def main():
     robot = TianRobotROS2(robot_config)
     gamepad = GamepadTeleop(teleop_config)
 
-    # Create kinematics solver for pose mode (needed for recording joint positions in action)
-    kinematics_solver = None
-    if args.control_mode == "pose":
-        kinematics_solver = PiperKinematics(
-            urdf_path="./asset/urdf/piper/piper.urdf",
-            target_link_name="link6",
-        )
-
     # Build processor pipelines based on control mode
     if args.control_mode == "joint":
         # Joint mode: delta -> absolute joint angles

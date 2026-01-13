@@ -38,6 +38,8 @@ from lerobot.processor.pipeline import (
 )
 from lerobot.processor.core import EnvTransition, TransitionKey
 from lerobot.motors.piper import MOTOR_NAMES
+from lerobot.motors.piper.tables import PIPER_ZERO_POSE
+from lerobot.motors.miracle.tables import MIRACLE_ZERO_POSE
 
 
 @dataclass
@@ -351,22 +353,23 @@ class EEDeltaToAbsolute(ProcessorStep):
 class JointDeltaToAbsolute(ProcessorStep):
     """
     将关节空间增量转换为绝对关节角度
-    
+
     输入: {joint_1_delta, ..., joint_6_delta, gripper_delta} + robot_observation
     输出: {joint_1.pos, ..., joint_6.pos, gripper.pos}
-    
+
     Attributes:
         motor_names: 电机名称列表
         max_delta: 最大增量限制（弧度，安全保护）
         joint_limits: 关节限位字典
-        robot_observation: 当前机器人观测（用于获取当前位置）
+        gripper_input_key: gripper 增量的输入键名（默认为 "gripper_delta"）
     """
-    
+
     motor_names: list[str] = field(default_factory=lambda: [
         "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6", "gripper"
     ])
     max_delta: float = 0.1
     joint_limits: dict[str, tuple[float, float]] = field(default_factory=dict)
+    gripper_input_key: str = "gripper_delta"
     
     def __call__(self, transition: "EnvTransition") -> "EnvTransition":
         """
@@ -405,25 +408,28 @@ class JointDeltaToAbsolute(ProcessorStep):
     def _process_action(self, action: RobotAction, observation: RobotObservation) -> RobotAction:
         """
         将增量转换为绝对值
-        
+
         Args:
             action: 增量动作字典
             observation: 当前机器人观测
-            
+
         Returns:
             绝对动作字典
         """
         if not isinstance(action, dict):
             return action
-        
+
         absolute_action = {}
-        
+
         for motor_name in self.motor_names:
             # 获取当前值
             current_pos = observation.get(f"{motor_name}.pos", 0.0)
-            
-            # 获取增量
-            delta = action.get(f"{motor_name}_delta", 0.0)
+
+            # 获取增量：gripper 使用 gripper_input_key，其他使用 {motor_name}_delta
+            if "gripper" in motor_name:
+                delta = action.get(self.gripper_input_key, 0.0)
+            else:
+                delta = action.get(f"{motor_name}_delta", 0.0)
             
             # 限制增量大小
             # delta = np.clip(delta, -self.max_delta, self.max_delta)
@@ -447,17 +453,20 @@ class JointDeltaToAbsolute(ProcessorStep):
         转换特征定义：从增量键转换为位置键
         """
         action_features = features.get(PipelineFeatureType.ACTION, {})
-        
-        # 移除增量键
+
+        # 移除增量键：gripper 使用 gripper_input_key，其他使用 {motor_name}_delta
         for motor_name in self.motor_names:
-            action_features.pop(f"{motor_name}_delta", None)
-        
+            if "gripper" in motor_name:
+                action_features.pop(self.gripper_input_key, None)
+            else:
+                action_features.pop(f"{motor_name}_delta", None)
+
         # 添加位置键
         for motor_name in self.motor_names:
             action_features[f"{motor_name}.pos"] = PolicyFeature(
                 type=FeatureType.ACTION, shape=(1,)
             )
-        
+
         features[PipelineFeatureType.ACTION] = action_features
         return features
     
@@ -1026,15 +1035,7 @@ class PoseDeltaToReverseObservationLocalProcessorStep(ProcessorStep):
     gripper_tolerance: float = 0.02
     settle_steps: int = 5
     teleop: Any = field(default=None, repr=False)
-    zero_pose: list[float] = field(default_factory=lambda: [
-        0.056,
-        0.0,
-        0.213,
-        0.0,
-        1.483,
-        0.0,
-        0.0,
-    ])
+    zero_pose: list[float] = field(default_factory=lambda: PIPER_ZERO_POSE.copy())
 
     _go_home_active: bool = field(default=False, init=False, repr=False)
     _within_tol_steps: int = field(default=0, init=False, repr=False)
@@ -1258,22 +1259,24 @@ class PoseDeltaToReverseObservationLocalProcessorStep(ProcessorStep):
 @ProcessorStepRegistry.register("joint_delta_to_reverse_observation")
 class JointDeltaToReverseObservationProcessorStep(ProcessorStep):
     """
-    将“关节空间增量的值”赋值为“应用关节限位后的观察值的相反值”，实现慢慢的往零点移动
-    
+    将"关节空间增量的值"赋值为"应用关节限位后的观察值的相反值"，实现慢慢的往零点移动
+
     输入: {joint_1_delta, ..., joint_6_delta, gripper_delta} + robot_observation + info
     输出: {joint_1_delta, ..., joint_6_delta, gripper_delta}
-    
+
     Attributes:
         motor_names: 电机名称列表
         max_delta: 最大增量限制（弧度，安全保护）
         joint_limits: 关节限位字典
+        gripper_output_key: gripper 增量的输出键名（默认为 "gripper_delta"）
     """
-    
+
     motor_names: list[str] = field(default_factory=lambda: [
         "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6", "gripper"
     ])
     max_delta: float = 0.1
     joint_limits: dict[str, tuple[float, float]] = field(default_factory=dict)
+    gripper_output_key: str = "gripper_delta"
     
     def __call__(self, transition: "EnvTransition") -> "EnvTransition":
         """
@@ -1314,32 +1317,32 @@ class JointDeltaToReverseObservationProcessorStep(ProcessorStep):
     def _process_action(self, action: RobotAction, observation: RobotObservation) -> RobotAction:
         """
         将增量转换为绝对值
-        
+
         Args:
             action: 增量动作字典
             observation: 当前机器人观测
-            
+
         Returns:
             绝对动作字典
         """
         if not isinstance(action, dict):
             return action
-        
+
         absolute_action = {}
-        
+
         for motor_name in self.motor_names:
             # 获取当前值
             current_pos = observation.get(f"{motor_name}.pos", 0.0)
-            
+
             # 获取增量
             delta = -current_pos
-            
+
             # 限制增量大小
             delta = np.clip(delta, -self.max_delta, self.max_delta)
-            
+
             # 计算目标位置
             target_pos = current_pos + delta
-            
+
             # 应用关节限位
             if motor_name in self.joint_limits:
                 min_limit, max_limit = self.joint_limits[motor_name]
@@ -1349,9 +1352,13 @@ class JointDeltaToReverseObservationProcessorStep(ProcessorStep):
                 target_pos = target_pos_clamped
             else:
                 delta_clamped = delta
-            
-            absolute_action[f"{motor_name}_delta"] = float(delta_clamped)
-        
+
+            # 输出键名：gripper 使用 gripper_output_key，其他使用 {motor_name}_delta
+            if "gripper" in motor_name:
+                absolute_action[self.gripper_output_key] = float(delta_clamped)
+            else:
+                absolute_action[f"{motor_name}_delta"] = float(delta_clamped)
+
         return absolute_action
         
     

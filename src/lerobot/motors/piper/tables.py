@@ -212,3 +212,6 @@ ENABLE_GRIPPER_ONLY = 1  # Binary: 0b001 (gripper only)
 #Processor constrains
 MOTOR_NAMES = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"]
 MOTOR_NAMES_WITH_GRIPPER = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6", "gripper"]
+
+# Piper 机械臂的默认零点位姿 [x, y, z, roll, pitch, yaw, gripper]
+PIPER_ZERO_POSE = [0.056, 0.0, 0.213, 0.0, 1.483, 0.0, 0.0]
