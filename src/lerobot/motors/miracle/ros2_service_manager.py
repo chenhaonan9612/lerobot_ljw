@@ -1,0 +1,192 @@
+#!/usr/bin/env python
+"""
+ROS2 Service Manager for MiracleRobot.
+
+Manages communication with ROS2 Service bridge process via stdin/stdout JSON protocol.
+"""
+
+import json
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+
+
+class ROS2ServiceManager:
+    """Manages ROS2 Service bridge subprocess communication."""
+
+    def __init__(
+        self,
+        arm_namespace: str = "right_arm",
+        ros2_setup_path: str = "/opt/ros/jazzy/setup.bash",
+        python_cmd: str = "python3",
+        get_state_service: str = "/{arm}/get_robot_state",
+        send_pose_service: str = "/{arm}/send_pose_command",
+    ):
+        self.arm_namespace = arm_namespace
+        self.ros2_setup_path = ros2_setup_path
+        self.python_cmd = python_cmd
+        self.get_state_service = get_state_service
+        self.send_pose_service = send_pose_service
+
+        self.process: subprocess.Popen | None = None
+        self.read_thread: threading.Thread | None = None
+        self.running = False
+        self.response_lock = threading.Lock()
+        self.response_event = threading.Event()
+        self.last_response: dict | None = None
+
+        # Bridge script path - in the same directory
+        self.bridge_script = Path(__file__).parent / "ros2_service_bridge.py"
+
+    def start(self, timeout: float = 10.0) -> bool:
+        """Start ROS2 Service bridge process."""
+        if self.process and self.process.poll() is None:
+            return True
+
+        cmd = (
+            f"source {self.ros2_setup_path} && "
+            f"{self.python_cmd} {self.bridge_script} "
+            f"--arm {self.arm_namespace} "
+            f"--get-state-service '{self.get_state_service}' "
+            f"--send-pose-service '{self.send_pose_service}'"
+        )
+
+        self.process = subprocess.Popen(
+            cmd,
+            shell=True,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+            executable="/bin/bash",
+        )
+
+        self.running = True
+        self.read_thread = threading.Thread(target=self._read_loop, daemon=True)
+        self.read_thread.start()
+
+        # Wait for connection
+        start_time = time.time()
+        while time.time() - start_time < timeout:
+            try:
+                response = self._send_and_wait({"type": "ping"}, timeout=1.0)
+                if response and response.get("type") == "pong":
+                    return True
+            except Exception:
+                pass
+            time.sleep(0.1)
+
+        self.stop()
+        raise RuntimeError("Failed to start ROS2 Service bridge process")
+
+    def stop(self):
+        """Stop ROS2 Service bridge process."""
+        self.running = False
+
+        if self.process:
+            try:
+                self._send_raw({"type": "shutdown"})
+                self.process.terminate()
+                self.process.wait(timeout=3)
+            except Exception:
+                if self.process:
+                    self.process.kill()
+            self.process = None
+
+        if self.read_thread:
+            self.read_thread.join(timeout=2)
+            self.read_thread = None
+
+    def _read_loop(self):
+        """Background thread to read subprocess output."""
+        while self.running and self.process and self.process.poll() is None:
+            try:
+                line = self.process.stdout.readline()
+                if not line:
+                    continue
+
+                line = line.strip()
+                if not line:
+                    continue
+
+                response = json.loads(line)
+                with self.response_lock:
+                    self.last_response = response
+                    self.response_event.set()
+
+            except json.JSONDecodeError:
+                pass
+            except Exception:
+                break
+
+    def _send_raw(self, command: dict):
+        """Send raw command to subprocess."""
+        if not self.process or self.process.poll() is not None:
+            raise RuntimeError("ROS2 Service bridge not running")
+
+        self.process.stdin.write(json.dumps(command) + "\n")
+        self.process.stdin.flush()
+
+    def _send_and_wait(self, command: dict, timeout: float = 2.0) -> dict | None:
+        """Send command and wait for response."""
+        with self.response_lock:
+            self.last_response = None
+            self.response_event.clear()
+
+        self._send_raw(command)
+
+        if self.response_event.wait(timeout=timeout):
+            with self.response_lock:
+                return self.last_response
+        return None
+
+    def get_state(self) -> dict[str, np.ndarray]:
+        """Get current robot state via ROS2 Service."""
+        response = self._send_and_wait({"type": "get_state"}, timeout=2.0)
+
+        if response and response.get("type") == "state":
+            data = response.get("data", {})
+            return {
+                "cur_joint_positions": np.array(data.get("cur_joint_positions", [0.0] * 7), dtype=np.float32),
+                "cur_ee_pose": np.array(data.get("cur_ee_pose", [0.0] * 7), dtype=np.float32),
+            }
+
+        # Return zeros if no response
+        return {
+            "cur_joint_positions": np.zeros(7, dtype=np.float32),
+            "cur_ee_pose": np.zeros(7, dtype=np.float32),
+        }
+
+    def send_pose_command(self, pose: np.ndarray | list) -> dict[str, np.ndarray]:
+        """
+        Send pose command via ROS2 Service and get control_joint back.
+
+        Args:
+            pose: EE pose [x, y, z, qx, qy, qz, qw]
+
+        Returns:
+            dict with 'control_joint' (7 joint positions from ROS2)
+        """
+        if isinstance(pose, np.ndarray):
+            pose = pose.tolist()
+
+        response = self._send_and_wait({"type": "pose_cmd", "pose": pose}, timeout=2.0)
+
+        if response and response.get("type") == "pose_response":
+            control_joint = response.get("control_joint", [0.0] * 7)
+            return {
+                "control_joint": np.array(control_joint, dtype=np.float32),
+            }
+
+        # Return zeros if no response
+        return {
+            "control_joint": np.zeros(7, dtype=np.float32),
+        }
+
+    def is_alive(self) -> bool:
+        """Check if bridge process is running."""
+        return self.process is not None and self.process.poll() is None
