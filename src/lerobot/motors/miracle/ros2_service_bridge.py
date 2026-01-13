@@ -18,19 +18,7 @@ import argparse
 
 import rclpy
 from rclpy.node import Node
-
-# TODO: Import actual ROS2 service types when available
-# Example:
-# from miracle_msgs.srv import GetRobotState, SendPoseCommand
-#
-# GetRobotState service should return:
-#   - joint_positions: float64[7] (7 joint angles in radians)
-#   - ee_pose: float64[7] (x, y, z, qx, qy, qz, qw)
-#
-# SendPoseCommand service should accept:
-#   - pose: float64[7] (x, y, z, qx, qy, qz, qw)
-# And return:
-#   - control_joint: float64[7] (IK-computed joint positions)
+from std_srvs.srv import Trigger
 
 
 def get_joint_names(arm_namespace: str) -> list[str]:
@@ -53,34 +41,28 @@ class ROS2ServiceBridgeNode(Node):
         self.get_state_service = get_state_service
         self.send_pose_service = send_pose_service
 
-        # TODO: Create service clients when service URLs are provided
-        # if get_state_service:
-        #     self.get_state_client = self.create_client(GetRobotState, get_state_service)
-        # if send_pose_service:
-        #     self.send_pose_client = self.create_client(SendPoseCommand, send_pose_service)
+        # Create service clients
+        self.get_state_client = self.create_client(Trigger, get_state_service)
+        self.send_pose_client = self.create_client(Trigger, send_pose_service)
 
         self.get_logger().info(f"Service bridge ready for {arm_namespace}")
-        self.get_logger().info(f"  get_state_service: {get_state_service or 'TODO'}")
-        self.get_logger().info(f"  send_pose_service: {send_pose_service or 'TODO'}")
+        self.get_logger().info(f"  get_state_service: {get_state_service}")
+        self.get_logger().info(f"  send_pose_service: {send_pose_service}")
 
     def get_state(self) -> dict:
         """Get robot state via ROS2 Service."""
-        # TODO: Implement actual service call
-        # if self.get_state_client and self.get_state_client.wait_for_service(timeout_sec=1.0):
-        #     request = GetRobotState.Request()
-        #     future = self.get_state_client.call_async(request)
-        #     rclpy.spin_until_future_complete(self, future, timeout_sec=1.0)
-        #     if future.result():
-        #         return {
-        #             "cur_joint_positions": list(future.result().joint_positions),
-        #             "cur_ee_pose": list(future.result().ee_pose),
-        #         }
+        if not self.get_state_client.wait_for_service(timeout_sec=2.0):
+            self.get_logger().warning("get_state service not available")
+            return {"cur_joint_positions": [0.0] * 7, "cur_ee_pose": [0.0] * 7}
 
-        # Return placeholder data for now
-        return {
-            "cur_joint_positions": [0.0] * 7,
-            "cur_ee_pose": [0.0] * 7,
-        }
+        request = Trigger.Request()
+        future = self.get_state_client.call_async(request)
+        rclpy.spin_until_future_complete(self, future, timeout_sec=2.0)
+
+        if future.result() and future.result().success:
+            return json.loads(future.result().message)
+
+        return {"cur_joint_positions": [0.0] * 7, "cur_ee_pose": [0.0] * 7}
 
     def send_pose_command(self, pose: list) -> dict:
         """Send pose command via ROS2 Service and get control_joint back."""
@@ -88,16 +70,17 @@ class ROS2ServiceBridgeNode(Node):
             self.get_logger().error(f"Expected 7 pose values, got {len(pose)}")
             return {"control_joint": [0.0] * 7}
 
-        # TODO: Implement actual service call
-        # if self.send_pose_client and self.send_pose_client.wait_for_service(timeout_sec=1.0):
-        #     request = SendPoseCommand.Request()
-        #     request.pose = pose
-        #     future = self.send_pose_client.call_async(request)
-        #     rclpy.spin_until_future_complete(self, future, timeout_sec=1.0)
-        #     if future.result():
-        #         return {"control_joint": list(future.result().control_joint)}
+        if not self.send_pose_client.wait_for_service(timeout_sec=2.0):
+            self.get_logger().warning("send_pose service not available")
+            return {"control_joint": [0.0] * 7}
 
-        # Return placeholder data for now
+        request = Trigger.Request()
+        future = self.send_pose_client.call_async(request)
+        rclpy.spin_until_future_complete(self, future, timeout_sec=2.0)
+
+        if future.result() and future.result().success:
+            return json.loads(future.result().message)
+
         return {"control_joint": [0.0] * 7}
 
 

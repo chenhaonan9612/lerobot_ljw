@@ -6,12 +6,15 @@ Manages communication with ROS2 Service bridge process via stdin/stdout JSON pro
 """
 
 import json
+import logging
 import subprocess
 import threading
 import time
 from pathlib import Path
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 class ROS2ServiceManager:
@@ -21,15 +24,16 @@ class ROS2ServiceManager:
         self,
         arm_namespace: str = "right_arm",
         ros2_setup_path: str = "/opt/ros/jazzy/setup.bash",
-        python_cmd: str = "python3",
+        python_cmd: str = "/usr/bin/python3.12",
         get_state_service: str = "/{arm}/get_robot_state",
         send_pose_service: str = "/{arm}/send_pose_command",
     ):
         self.arm_namespace = arm_namespace
         self.ros2_setup_path = ros2_setup_path
         self.python_cmd = python_cmd
-        self.get_state_service = get_state_service
-        self.send_pose_service = send_pose_service
+        # Replace {arm} placeholder with actual arm namespace
+        self.get_state_service = get_state_service.replace("{arm}", arm_namespace)
+        self.send_pose_service = send_pose_service.replace("{arm}", arm_namespace)
 
         self.process: subprocess.Popen | None = None
         self.read_thread: threading.Thread | None = None
@@ -54,6 +58,8 @@ class ROS2ServiceManager:
             f"--send-pose-service '{self.send_pose_service}'"
         )
 
+        logger.info(f"Starting ROS2 bridge with command: {cmd}")
+
         self.process = subprocess.Popen(
             cmd,
             shell=True,
@@ -72,16 +78,30 @@ class ROS2ServiceManager:
         # Wait for connection
         start_time = time.time()
         while time.time() - start_time < timeout:
+            # Check if process died
+            if self.process.poll() is not None:
+                stderr = self.process.stderr.read() if self.process.stderr else ""
+                logger.error(f"Bridge process died with code {self.process.returncode}")
+                logger.error(f"Bridge stderr: {stderr}")
+                break
+
             try:
                 response = self._send_and_wait({"type": "ping"}, timeout=1.0)
                 if response and response.get("type") == "pong":
+                    logger.info("ROS2 bridge connected successfully")
                     return True
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"Ping failed: {e}")
             time.sleep(0.1)
 
+        # Collect error info before stopping
+        stderr = ""
+        if self.process and self.process.stderr:
+            stderr = self.process.stderr.read()
+
         self.stop()
-        raise RuntimeError("Failed to start ROS2 Service bridge process")
+        logger.error(f"Failed to start ROS2 bridge. stderr: {stderr}")
+        raise RuntimeError(f"Failed to start ROS2 Service bridge process. stderr: {stderr}")
 
     def stop(self):
         """Stop ROS2 Service bridge process."""
