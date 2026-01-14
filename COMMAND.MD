@@ -1,3 +1,10 @@
+# ros2 运行在当前项目中，在部署环境时需要执行的命令
+
+cd ros2/
+source /opt/ros/jazzy/setup.bash
+colcon build --packages-select robot_msg
+source install/setup.bash
+
 # 训练 pi05
 
 CUDA_VISIBLE_DEVICES=0,1,2,3 \
