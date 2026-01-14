@@ -37,10 +37,9 @@ from lerobot.processor.piper_processor import (
     DeltaBoundsAndSafety,
     JointDeltaToAbsolute,
     JointDeltaToReverseObservationProcessorStep,
-    RobotInfoProcessorStep,
-    PoseDeltaToReverseObservationLocalProcessorStep,
+    RobotInfoProcessorStep
 )
-from lerobot.processor.ros2_processor import EEDeltaToAbsoluteWithArmPrefix, AddObservationEEPoseToActionWithArmPrefix, SentActionToDataset
+from lerobot.processor.ros2_processor import EEDeltaToAbsoluteWithArmPrefix, AddObservationEEPoseToActionWithArmPrefix, SentActionToDataset,PoseDeltaToReverseObservationLocalProcessorStep
 from lerobot.robots.miracle_robot_ros2.config_miracle_robot_ros2 import MiracleRobotROS2Config
 from lerobot.robots.miracle_robot_ros2.miracle_robot_ros2 import MiracleRobotROS2, get_joint_names
 from lerobot.utils.control_utils import init_keyboard_listener, is_headless
@@ -148,8 +147,8 @@ def main():
         ](
             steps=[
                 DeltaBoundsAndSafety(
-                    max_translation_delta=0.01,
-                    max_rotation_delta=4,
+                    max_translation_delta=0.08,
+                    max_rotation_delta=20,
                     max_gripper_delta=0.25,
                 ),
                 EEDeltaToAbsoluteWithArmPrefix(

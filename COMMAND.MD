@@ -5,6 +5,10 @@ source /opt/ros/jazzy/setup.bash
 colcon build --packages-select robot_msg
 source install/setup.bash
 
+# gamepad 录制 MiracleRobot 数据
+
+python examples/gamepad_to_miracle/record.py --arm right_arm --control-mode pose --repo-id test/miracle_test --data-dir ./data/ --num-episodes 1
+
 # 训练 pi05
 
 CUDA_VISIBLE_DEVICES=0,1,2,3 \
