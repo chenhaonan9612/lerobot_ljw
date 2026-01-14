@@ -52,12 +52,12 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
     输入 action 特征:
         - x_delta, y_delta, z_delta: 位置增量（米）
         - roll_delta, pitch_delta, yaw_delta: 姿态增量（度）
-        - gripper_delta: 夹爪增量
+        - hand_state: 手部抓取类型 (1-6)，0 表示无变化
 
     输出 action 特征:
         - {arm}_ee_pos.x/y/z: 绝对位置（米）
         - {arm}_ee_quat.x/y/z/w: 绝对姿态（四元数）
-        - gripper_delta: 夹爪增量（保留）
+        - {arm}_hand_state: 手部抓取类型（透传）
 
     Attributes:
         arm_namespace: 手臂命名空间，如 "right_arm"
@@ -131,6 +131,12 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
         action[f"{arm}_ee_quat.y"] = float(new_wxyz[2])
         action[f"{arm}_ee_quat.z"] = float(new_wxyz[3])
 
+        # 透传 hand_state 并删除 delta 键
+        if "hand_state" in action:
+            action[f"{arm}_hand_state"] = action.pop("hand_state")
+        for key in ["x_delta", "y_delta", "z_delta", "roll_delta", "pitch_delta", "yaw_delta"]:
+            action.pop(key, None)
+
         new_transition[TransitionKey.ACTION] = action
         return new_transition
 
@@ -146,13 +152,16 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
         arm = self.arm_namespace
 
         # 移除增量键
-        for key in ["x_delta", "y_delta", "z_delta", "roll_delta", "pitch_delta", "yaw_delta"]:
+        for key in ["x_delta", "y_delta", "z_delta", "roll_delta", "pitch_delta", "yaw_delta", "hand_state"]:
             action_features.pop(key, None)
 
         # 添加带 arm 前缀的绝对末端执行器位姿键
         for key in [f"{arm}_ee_pos.x", f"{arm}_ee_pos.y", f"{arm}_ee_pos.z",
                     f"{arm}_ee_quat.x", f"{arm}_ee_quat.y", f"{arm}_ee_quat.z", f"{arm}_ee_quat.w"]:
             action_features[key] = PolicyFeature(type=FeatureType.ACTION, shape=(1,))
+
+        # 添加 hand_state 特征
+        action_features[f"{arm}_hand_state"] = PolicyFeature(type=FeatureType.ACTION, shape=(1,))
 
         features[PipelineFeatureType.ACTION] = action_features
         return features

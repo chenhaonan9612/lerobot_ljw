@@ -60,17 +60,12 @@ class GamepadTeleop(Teleoperator):
     def action_features(self) -> dict:
         if self.gamepad_type == "miracle":
             # MiracleGamepadController 使用 x_delta, y_delta 等键名
-            if self.config.use_gripper:
-                return {
-                    "x_delta": float, "y_delta": float, "z_delta": float,
-                    "roll_delta": float, "pitch_delta": float, "yaw_delta": float,
-                    "gripper_delta": float,
-                }
-            else:
-                return {
-                    "x_delta": float, "y_delta": float, "z_delta": float,
-                    "roll_delta": float, "pitch_delta": float, "yaw_delta": float,
-                }
+            # 使用 hand_state 替代 gripper_delta
+            return {
+                "x_delta": float, "y_delta": float, "z_delta": float,
+                "roll_delta": float, "pitch_delta": float, "yaw_delta": float,
+                "hand_state": int,
+            }
         if self.gamepad_type != "piper":
             if self.config.use_gripper:
                 return {
@@ -137,8 +132,13 @@ class GamepadTeleop(Teleoperator):
         self.gamepad.update()
 
         # 检查是否使用 PiperGamepadController 或 MiracleGamepadController
-        if isinstance(self.gamepad, (PiperGamepadController, MiracleGamepadController)):
-            # PiperGamepadController/MiracleGamepadController: 返回增量字典
+        if isinstance(self.gamepad, MiracleGamepadController):
+            # MiracleGamepadController: 返回增量字典 + hand_state
+            deltas = self.gamepad.get_deltas()
+            deltas["hand_state"] = self.gamepad.get_hand_state()
+            return deltas
+        elif isinstance(self.gamepad, PiperGamepadController):
+            # PiperGamepadController: 返回增量字典
             deltas = self.gamepad.get_deltas()
 
             # 获取夹爪增量

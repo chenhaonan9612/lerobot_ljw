@@ -12,7 +12,7 @@ class MiracleRobotROS2Config(RobotConfig):
     """
     Configuration for MiracleRobot controlled via ROS2 Service.
 
-    Uses ROS2 Service mode for synchronous request-response communication.
+    Uses ROS2 JSONService for synchronous request-response communication.
     """
 
     # ROS2 namespace for the arm
@@ -27,11 +27,9 @@ class MiracleRobotROS2Config(RobotConfig):
     # Camera configurations
     cameras: dict[str, Any] = field(default_factory=dict)
 
-    # ROS2 Service URLs
-    # TODO: Replace with actual service names when ROS2 service types are defined
-    get_state_service: str = "/{arm}/get_robot_state"
-    send_pose_service: str = "/{arm}/send_pose_command"
+    # ROS2 JSONService URL
+    json_service: str = "/internal/json_command_service"
 
     # ROS2 subprocess configuration
     ros2_setup_path: str = "/opt/ros/jazzy/setup.bash"
-    ros2_python_cmd: str = "python3"
+    ros2_python_cmd: str = "/usr/bin/python3.12"

@@ -16,7 +16,7 @@ import numpy as np
 
 from lerobot.cameras.utils import make_cameras_from_configs
 from lerobot.motors import Motor, MotorNormMode
-from lerobot.motors.miracle import MiracleMotorsBus, MIRACLE_SPECS, get_joint_names
+from lerobot.motors.miracle import MiracleMotorsBus, MIRACLE_SPECS, get_joint_names, get_hand_joint_names
 from lerobot.utils.errors import DeviceAlreadyConnectedError, DeviceNotConnectedError
 
 from ..robot import Robot
@@ -64,8 +64,7 @@ class MiracleRobotROS2(Robot):
                 motors=motors,
                 arm_namespace=arm,
                 ros2_setup_path=config.ros2_setup_path,
-                get_state_service=config.get_state_service.format(arm=arm),
-                send_pose_service=config.send_pose_service.format(arm=arm),
+                json_service=config.json_service,
             )
 
         # Create cameras if configured
@@ -101,22 +100,30 @@ class MiracleRobotROS2(Robot):
             f"{arm}_ee_quat.x": float, f"{arm}_ee_quat.y": float, f"{arm}_ee_quat.z": float, f"{arm}_ee_quat.w": float,
         }
 
+    def _hand_ft(self, arm: str) -> dict[str, type]:
+        """Hand joint features with arm namespace prefix."""
+        return {name: float for name in get_hand_joint_names(arm)}
+
     @cached_property
     def observation_features(self) -> dict[str, type | tuple]:
         """Combined observation features."""
         ee_ft = {}
+        hand_ft = {}
+        grasp_ft = {}
         for arm in self.arms:
             ee_ft.update(self._ee_ft(arm))
-        return {**self._motors_ft, **ee_ft, **self._cameras_ft}
+            hand_ft.update(self._hand_ft(arm))
+            grasp_ft[f"{arm}_cur_grasp_type"] = float
+        return {**self._motors_ft, **ee_ft, **hand_ft, **grasp_ft, **self._cameras_ft}
 
     @cached_property
     def action_features(self) -> dict[str, type]:
-        """Action features: EE pose + control_joint from ROS2."""
+        """Action features: EE pose + control_joint + hand_state from ROS2."""
         ee_ft = {}
         for arm in self.arms:
             ee_ft.update(self._ee_ft(arm))
-        # control_joint uses same keys as _motors_ft
-        return {**ee_ft, **self._motors_ft}
+        # control_joint uses same keys as _motors_ft, hand_state is int
+        return {**ee_ft, **self._motors_ft, f"{self.arms[0]}_hand_state": float}
 
     @property
     def is_connected(self) -> bool:
@@ -188,6 +195,15 @@ class MiracleRobotROS2(Robot):
             obs_dict[f"{arm}_ee_quat.z"] = float(ee[5])
             obs_dict[f"{arm}_ee_quat.w"] = float(ee[6])
 
+            # Hand joint positions
+            hand_joint = state.get("cur_hand_joint", np.zeros(7))
+            hand_joint_names = get_hand_joint_names(arm)
+            for i, name in enumerate(hand_joint_names):
+                obs_dict[name] = float(hand_joint[i])
+
+            # Current grasp type
+            obs_dict[f"{arm}_cur_grasp_type"] = int(state.get("cur_grasp_type", 0))
+
         # Capture camera images
         for cam_key, cam in self.cameras.items():
             obs_dict[cam_key] = cam.get_latest_frame(timeout_ms=100)
@@ -200,6 +216,7 @@ class MiracleRobotROS2(Robot):
 
         Args:
             action: Dict containing EE pose ({arm}_ee_pos.x/y/z, {arm}_ee_quat.x/y/z/w)
+                    and optionally {arm}_hand_state (1-6)
 
         Returns:
             Dict containing sent pose AND control_joint from ROS2
@@ -242,6 +259,14 @@ class MiracleRobotROS2(Robot):
                 for i, name in enumerate(joint_names):
                     result[f"{name}.pos"] = float(control_joint[i])
 
+            # Handle hand_state command
+            hand_state_key = f"{arm}_hand_state"
+            if hand_state_key in action:
+                hand_state = int(action[hand_state_key])
+                if 1 <= hand_state <= 6:
+                    self.buses[arm].send_hand_command(hand_state)
+                result[hand_state_key] = hand_state
+
         return result
 
     def open_gripper(self) -> None:
@@ -254,3 +279,10 @@ class MiracleRobotROS2(Robot):
     def get_last_control_joint(self) -> np.ndarray | None:
         """Get the last control_joint returned by ROS2."""
         return self._last_control_joint
+
+    def process_info_before_action(self, info: dict[str, Any] | None) -> None:
+        """处理 pipeline 传递的 info，配置机器人参数"""
+        if info is None:
+            return
+        
+        #go home的逻辑交给ProcessorStep处理。

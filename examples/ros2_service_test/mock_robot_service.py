@@ -1,80 +1,132 @@
 #!/usr/bin/env python3
 """
-Mock ROS2 Service Server for MiracleRobot testing.
+Mock ROS2 JSONService Server for MiracleRobot testing.
 
-Provides two services using standard ROS2 message types:
-- /{arm}/get_robot_state: Returns static joint positions and EE pose
-- /{arm}/send_pose_command: Accepts pose command, returns static control_joint
+Provides JSONService that handles getCurTeleopState and setTarTeleopState commands.
 
 Usage:
     source /opt/ros/jazzy/setup.bash
-    python3 mock_robot_service.py --arm right_arm
+    source /home/ljw/projects/lerobotpiper/ros2/install/setup.bash
+    python3 mock_robot_service.py
 """
 
 import argparse
 import rclpy
 from rclpy.node import Node
-from std_srvs.srv import Trigger
-from sensor_msgs.srv import SetCameraInfo
+from robot_msg.srv import JSONService, MotionJoints
 import json
+import time
 
 
 # Static data for testing
-STATIC_JOINT_POSITIONS = [0.0, -0.5, 0.3, 0.0, 0.8, 0.0, 0.0]  # 7 joints in radians
-STATIC_EE_POSE = [0.3, 0.0, 0.4, 0.0, 0.0, 0.0, 1.0]  # x,y,z,qx,qy,qz,qw
-STATIC_CONTROL_JOINT = [0.0, -0.5, 0.3, 0.0, 0.8, 0.0, 0.0]  # IK result
+STATIC_JOINT_POSITIONS = [0.0,0.0, 0.0, 0.0, 0.0, 0.0, 0.0]  # 7 joints in radians
+STATIC_EE_POSE = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]  # x,y,z,qx,qy,qz,qw
 
 
-class MockRobotServiceNode(Node):
-    """Mock ROS2 service node for MiracleRobot."""
+class MockJSONServiceNode(Node):
+    """Mock ROS2 JSONService node for MiracleRobot."""
 
-    def __init__(self, arm_namespace: str):
-        super().__init__('mock_robot_service')
-        self.arm = arm_namespace
+    def __init__(self, service_name: str):
+        super().__init__('mock_json_service')
 
-        # Create services using Trigger (simple request/response with string)
-        self.get_state_srv = self.create_service(
-            Trigger,
-            f'/{arm_namespace}/get_robot_state',
-            self.get_state_callback
-        )
-        self.send_pose_srv = self.create_service(
-            Trigger,
-            f'/{arm_namespace}/send_pose_command',
-            self.send_pose_callback
+        self.json_srv = self.create_service(
+            JSONService,
+            service_name,
+            self.json_callback
         )
 
-        self.get_logger().info(f'Mock robot services started for {arm_namespace}')
-        self.get_logger().info(f'  - /{arm_namespace}/get_robot_state')
-        self.get_logger().info(f'  - /{arm_namespace}/send_pose_command')
+        # Hand service
+        self.hand_srv = self.create_service(
+            MotionJoints,
+            '/motion/srv/set_hand_joints_angles',
+            self.hand_callback
+        )
 
-    def get_state_callback(self, request, response):
-        """Return static robot state."""
-        data = {
-            'cur_joint_positions': STATIC_JOINT_POSITIONS,
-            'cur_ee_pose': STATIC_EE_POSE,
-        }
-        response.success = True
-        response.message = json.dumps(data)
-        self.get_logger().info(f'[GetState] joints={STATIC_JOINT_POSITIONS[:3]}..., ee_pose={STATIC_EE_POSE[:3]}...')
+        self.get_logger().info(f'Mock JSONService started at {service_name}')
+        self.get_logger().info('Mock MotionJoints (hand) service started at /motion/srv/set_hand_joints_angles')
+
+    def json_callback(self, request, response):
+        """Handle JSON commands."""
+        try:
+            json_data = json.loads(request.json_request)
+            command = json_data.get("command", "")
+            hardware_type = json_data.get("hardware_type", "right_arm")
+
+            if command == "getCurTeleopState":
+                result = {
+                    "msg": str(int(time.time() * 1000)),
+                    "code": 0,
+                    "data": {
+                        'cur_grasp_type': 0,
+                        'cur_hand_joint': [0, 0, 1, 0, 0, 0, 0],
+                        "cur_joint": STATIC_JOINT_POSITIONS,
+                        "cur_pos": STATIC_EE_POSE,
+                    }
+                }
+                self.get_logger().info(f'[GetState] {hardware_type} -> joints={STATIC_JOINT_POSITIONS[:]}...')
+
+            elif command == "setTarTeleopState":
+                tar_pose = json_data.get("tar_pose", [0.0] * 7)
+                result = {
+                    "msg": str(int(time.time() * 1000)),
+                    "code": 0,
+                    "data": {
+                        "tar_joint": STATIC_JOINT_POSITIONS,  # Return static joint as IK result
+                    }
+                }
+                self.get_logger().info(f'[SetPose] {hardware_type} -> tar_pose={tar_pose[:]}...')
+
+            else:
+                result = {
+                    "msg": str(int(time.time() * 1000)),
+                    "code": -1,
+                    "data": {"error": f"Unknown command: {command}"}
+                }
+                self.get_logger().warning(f'Unknown command: {command}')
+
+            response.json_response = json.dumps(result)
+
+        except json.JSONDecodeError as e:
+            response.json_response = json.dumps({
+                "msg": str(int(time.time() * 1000)),
+                "code": -1,
+                "data": {"error": str(e)}
+            })
+
         return response
 
-    def send_pose_callback(self, request, response):
-        """Accept pose command and return static control_joint."""
-        data = {'control_joint': STATIC_CONTROL_JOINT}
-        response.success = True
-        response.message = json.dumps(data)
-        self.get_logger().info(f'[SendPose] Received command, returning control_joint={STATIC_CONTROL_JOINT[:3]}...')
+    def hand_callback(self, request, response):
+        """Handle hand/gripper commands."""
+        try:
+            json_data = json.loads(request.json_request)
+            hardware_type = json_data.get("hardware_type", "right_hand")
+            grasp_type = json_data.get("grasp_type", "open")
+
+            result = {
+                "code": 0,
+                "data": None,
+                "msg": "执行成功"
+            }
+            self.get_logger().info(f'[SetHand] {hardware_type} -> grasp_type={grasp_type}')
+            response.json_response = json.dumps(result)
+
+        except json.JSONDecodeError as e:
+            response.json_response = json.dumps({
+                "code": -1,
+                "data": None,
+                "msg": str(e)
+            })
+
         return response
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--arm', default='right_arm', help='Arm namespace')
+    parser.add_argument('--service', default='/internal/json_command_service', help='Service name')
     args = parser.parse_args()
 
     rclpy.init()
-    node = MockRobotServiceNode(args.arm)
+    node = MockJSONServiceNode(args.service)
 
     try:
         rclpy.spin(node)

@@ -8,6 +8,7 @@ This class can be extended with MiracleRobot-specific button functions in the fu
 
 import logging
 import sys
+import threading
 import time
 from typing import Any
 
@@ -15,6 +16,11 @@ try:
     import pygame
 except ImportError:
     pygame = None
+
+try:
+    from pynput import keyboard
+except ImportError:
+    keyboard = None
 
 from .gamepad_utils import InputController
 
@@ -25,6 +31,7 @@ class MiracleGamepadController(InputController):
 
     Handles gamepad input and generates delta control signals:
     - Pose mode: returns pose deltas (x_delta, y_delta, z_delta, roll_delta, pitch_delta, yaw_delta)
+    - Hand control: keyboard 1-6 for different grasp types
 
     All absolute value calculations and state maintenance are handled by the pipeline.
     """
@@ -33,7 +40,7 @@ class MiracleGamepadController(InputController):
         self,
         translation_delta_step: float = 0.003,  # 3mm
         rotation_delta_step: float = 3,  # 3 degrees
-        gripper_delta_step: float = 0.1,  # 10% step
+        gripper_delta_step: float = 0.1,  # 10% step (deprecated, use hand_state)
         deadzone: float = 0.1,
     ):
         if pygame is None:
@@ -66,11 +73,16 @@ class MiracleGamepadController(InputController):
         # Go home flag
         self.go_home_triggered = False
 
-        # Gripper state
+        # Gripper state (deprecated)
         self.last_left_trigger = 0
         self.last_right_trigger = 0
         self.gripper_initialized = False
         self.gripper_state = 0
+
+        # Hand state (1-6, 0 means no change)
+        self._current_hand_state = 0
+        self._hand_state_lock = threading.Lock()
+        self._keyboard_listener = None
 
         # Joystick
         self.joystick = None
@@ -119,17 +131,43 @@ class MiracleGamepadController(InputController):
 
         self.running = True
 
+        # Start keyboard listener for hand control
+        if keyboard is not None:
+            self._keyboard_listener = keyboard.Listener(on_press=self._on_key_press)
+            self._keyboard_listener.start()
+            logging.info("Keyboard listener started for hand control (keys 1-6)")
+        else:
+            logging.warning("pynput not installed, keyboard hand control disabled")
+
         logging.info("MiracleRobot Gamepad Controls:")
         logging.info("  Left stick: XY translation")
         logging.info("  Right stick: Z translation / Yaw rotation")
         logging.info("  D-pad: Roll / Pitch rotation")
-        logging.info("  LT/RT: Gripper close/open")
         logging.info("  LB/RB: Speed adjustment")
         logging.info("  B: Go home")
+        logging.info("  Keyboard 1-6: Hand grasp types")
+
+    def _on_key_press(self, key):
+        """Handle keyboard press for hand control."""
+        try:
+            if hasattr(key, 'char') and key.char in '123456':
+                with self._hand_state_lock:
+                    self._current_hand_state = int(key.char)
+                logging.info(f"Hand state set to: {self._current_hand_state}")
+        except AttributeError:
+            pass
 
     def stop(self):
         """Stop the controller."""
         self.running = False
+
+        # Stop keyboard listener
+        if self._keyboard_listener is not None:
+            try:
+                self._keyboard_listener.stop()
+            except:
+                pass
+            self._keyboard_listener = None
 
         if self.joystick is not None:
             try:
@@ -223,7 +261,7 @@ class MiracleGamepadController(InputController):
         return deltas
 
     def get_gripper_delta(self) -> float:
-        """Get gripper delta."""
+        """Get gripper delta. (Deprecated: use get_hand_state instead)"""
         if not self.running or self.joystick is None:
             return 0.0
 
@@ -247,6 +285,23 @@ class MiracleGamepadController(InputController):
             self.gripper_state += delta
 
         return delta
+
+    def get_hand_state(self) -> int:
+        """Get current hand state (1-6) and reset to 0 after reading.
+
+        Returns:
+            int: Hand grasp type (1-6), or 0 if no change
+                1: move_thumb - 移动大拇指
+                2: bottle - 抓取瓶子
+                3: biscuit_box - 饼干盒
+                4: non_inflatable_snack_bags - 无充气的包装袋
+                5: inflatable_snack_bag - 充气的包装袋
+                6: open - 打开手指
+        """
+        with self._hand_state_lock:
+            state = self._current_hand_state
+            self._current_hand_state = 0  # Reset after reading
+        return state
 
     def _apply_deadzone(self, value: float) -> float:
         """Apply deadzone filter."""
