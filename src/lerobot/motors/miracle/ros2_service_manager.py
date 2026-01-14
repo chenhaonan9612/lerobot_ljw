@@ -25,15 +25,12 @@ class ROS2ServiceManager:
         arm_namespace: str = "right_arm",
         ros2_setup_path: str = "/opt/ros/jazzy/setup.bash",
         python_cmd: str = "/usr/bin/python3.12",
-        get_state_service: str = "/{arm}/get_robot_state",
-        send_pose_service: str = "/{arm}/send_pose_command",
+        json_service: str = "/internal/json_command_service",
     ):
         self.arm_namespace = arm_namespace
         self.ros2_setup_path = ros2_setup_path
         self.python_cmd = python_cmd
-        # Replace {arm} placeholder with actual arm namespace
-        self.get_state_service = get_state_service.replace("{arm}", arm_namespace)
-        self.send_pose_service = send_pose_service.replace("{arm}", arm_namespace)
+        self.json_service = json_service
 
         self.process: subprocess.Popen | None = None
         self.read_thread: threading.Thread | None = None
@@ -50,12 +47,16 @@ class ROS2ServiceManager:
         if self.process and self.process.poll() is None:
             return True
 
-        cmd = (
-            f"source {self.ros2_setup_path} && "
-            f"{self.python_cmd} {self.bridge_script} "
+        # Also source the workspace containing robot_msg
+        ros2_ws_setup = Path(__file__).parent.parent.parent.parent.parent / "ros2" / "install" / "setup.bash"
+
+        cmd = f"source {self.ros2_setup_path}"
+        if ros2_ws_setup.exists():
+            cmd += f" && source {ros2_ws_setup}"
+        cmd += (
+            f" && {self.python_cmd} {self.bridge_script} "
             f"--arm {self.arm_namespace} "
-            f"--get-state-service '{self.get_state_service}' "
-            f"--send-pose-service '{self.send_pose_service}'"
+            f"--json-service '{self.json_service}'"
         )
 
         logger.info(f"Starting ROS2 bridge with command: {cmd}")
@@ -171,14 +172,18 @@ class ROS2ServiceManager:
         if response and response.get("type") == "state":
             data = response.get("data", {})
             return {
+                "cur_grasp_type": data.get("cur_grasp_type", 0),
                 "cur_joint_positions": np.array(data.get("cur_joint_positions", [0.0] * 7), dtype=np.float32),
                 "cur_ee_pose": np.array(data.get("cur_ee_pose", [0.0] * 7), dtype=np.float32),
+                "cur_hand_joint": np.array(data.get("cur_hand_joint", [0.0] * 7), dtype=np.float32),
             }
 
         # Return zeros if no response
         return {
+            "cur_grasp_type": 0,
             "cur_joint_positions": np.zeros(7, dtype=np.float32),
             "cur_ee_pose": np.zeros(7, dtype=np.float32),
+            "cur_hand_joint": np.zeros(7, dtype=np.float32),
         }
 
     def send_pose_command(self, pose: np.ndarray | list) -> dict[str, np.ndarray]:
@@ -210,3 +215,22 @@ class ROS2ServiceManager:
     def is_alive(self) -> bool:
         """Check if bridge process is running."""
         return self.process is not None and self.process.poll() is None
+
+    def send_hand_command(self, grasp_type: int) -> bool:
+        """Send hand grasp command via ROS2 Service.
+
+        Args:
+            grasp_type: Grasp type (1-6), see HandGraspType enum
+
+        Returns:
+            True if command was successful
+        """
+        if grasp_type < 1 or grasp_type > 6:
+            return False
+
+        response = self._send_and_wait({"type": "hand_cmd", "grasp_type": grasp_type}, timeout=2.0)
+
+        if response and response.get("type") == "hand_response":
+            return response.get("success", False)
+
+        return False

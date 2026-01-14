@@ -14,8 +14,32 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from enum import IntEnum
+
 from .miracle import MiracleMotorsBus
-from .tables import MIRACLE_SPECS, MOTOR_NAMES, get_joint_names, MIRACLE_ZERO_POSE
+from .tables import MIRACLE_SPECS, MOTOR_NAMES, get_joint_names, get_hand_joint_names, MIRACLE_ZERO_POSE
+
+
+class HandGraspType(IntEnum):
+    """灵巧手抓取类型枚举"""
+    NONE = 0                # 无操作
+    MOVE_THUMB = 1          # 移动大拇指，抓取充气包装袋的预备动作
+    BOTTLE = 2              # 抓取瓶子
+    BISCUIT_BOX = 3         # 饼干盒
+    NON_INFLATABLE_BAG = 4  # 无充气的包装袋
+    INFLATABLE_BAG = 5      # 充气的包装袋
+    OPEN = 6                # 打开手指
+
+
+GRASP_TYPE_NAMES = {
+    HandGraspType.MOVE_THUMB: "move_thumb",
+    HandGraspType.BOTTLE: "bottle",
+    HandGraspType.BISCUIT_BOX: "biscuit_box",
+    HandGraspType.NON_INFLATABLE_BAG: "non_inflatable_snack_bags",
+    HandGraspType.INFLATABLE_BAG: "inflatable_snack_bag",
+    HandGraspType.OPEN: "open",
+}
+
 
 __all__ = [
     "MiracleMotorsBus",
@@ -23,4 +47,6 @@ __all__ = [
     "MOTOR_NAMES",
     "get_joint_names",
     "MIRACLE_ZERO_POSE",
+    "HandGraspType",
+    "GRASP_TYPE_NAMES",
 ]

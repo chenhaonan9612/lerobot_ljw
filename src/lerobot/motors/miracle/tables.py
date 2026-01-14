@@ -53,6 +53,17 @@ MOTOR_IDS = {
     "gripper": 8
 }
 
+# Hand motor IDs
+HAND_MOTOR_IDS = {
+    "hand_joint_0": 1,
+    "hand_joint_1": 2,
+    "hand_joint_2": 3,
+    "hand_joint_3": 4,
+    "hand_joint_4": 5,
+    "hand_joint_5": 6,
+    "hand_joint_6": 7,
+}
+
 # Default positions
 DEFAULT_POSITIONS = {
     "init": [0,1.56,0,-1.56,-1.52,0,0],  # Home position
@@ -65,6 +76,11 @@ ROS2_SERVICE_TIMEOUT = 2.0  # seconds
 def get_joint_names(arm_namespace: str) -> list[str]:
     """Generate joint names with arm namespace prefix."""
     return [f"{arm_namespace}_joint{i}" for i in range(1, 8)]
+
+
+def get_hand_joint_names(arm_namespace: str) -> list[str]:
+    """Generate hand joint names with arm namespace prefix."""
+    return [f"{arm_namespace}_hand_joint_{i}" for i in range(7)]
 
 
 # MiracleRobot 的默认零点位姿 [x, y, z, roll, pitch, yaw, gripper]

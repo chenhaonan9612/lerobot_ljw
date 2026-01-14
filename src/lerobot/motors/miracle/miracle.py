@@ -60,8 +60,7 @@ class MiracleMotorsBus(MotorsBus):
         motors: dict[str, Motor],
         arm_namespace: str = "right_arm",
         ros2_setup_path: str = "/opt/ros/jazzy/setup.bash",
-        get_state_service: str = "/{arm}/get_robot_state",
-        send_pose_service: str = "/{arm}/send_pose_command",
+        json_service: str = "/internal/json_command_service",
         **kwargs,
     ):
         """
@@ -72,8 +71,7 @@ class MiracleMotorsBus(MotorsBus):
             motors: Dictionary mapping motor names to Motor objects
             arm_namespace: ROS2 namespace for the arm
             ros2_setup_path: Path to ROS2 setup script
-            get_state_service: ROS2 service URL for getting state
-            send_pose_service: ROS2 service URL for sending pose commands
+            json_service: ROS2 JSONService URL
         """
         super().__init__(port=port, motors=motors, **kwargs)
 
@@ -81,8 +79,7 @@ class MiracleMotorsBus(MotorsBus):
         self.ros2_manager = ROS2ServiceManager(
             arm_namespace=arm_namespace,
             ros2_setup_path=ros2_setup_path,
-            get_state_service=get_state_service,
-            send_pose_service=send_pose_service,
+            json_service=json_service,
         )
 
         self._is_connected = False
@@ -170,12 +167,27 @@ class MiracleMotorsBus(MotorsBus):
         Get current robot state via ROS2 Service.
 
         Returns:
-            dict with 'cur_joint_positions' and 'cur_ee_pose'
+            dict with 'cur_joint_positions', 'cur_ee_pose', 'cur_hand_joint', and 'cur_grasp_type'
         """
         if not self._is_connected:
             raise RuntimeError("Miracle motor bus is not connected")
 
         return self.ros2_manager.get_state()
+
+    def send_hand_command(self, grasp_type: int) -> bool:
+        """
+        Send hand grasp command via ROS2 Service.
+
+        Args:
+            grasp_type: Grasp type (1-6), see HandGraspType enum
+
+        Returns:
+            True if command was successful
+        """
+        if not self._is_connected:
+            raise RuntimeError("Miracle motor bus is not connected")
+
+        return self.ros2_manager.send_hand_command(grasp_type)
 
     def read(self) -> dict[str, float]:
         """Read current joint positions."""
