@@ -16,7 +16,7 @@ import numpy as np
 
 from lerobot.cameras.utils import make_cameras_from_configs
 from lerobot.motors import Motor, MotorNormMode
-from lerobot.motors.miracle import MiracleMotorsBus, MIRACLE_SPECS, get_joint_names, get_hand_joint_names
+from lerobot.motors.miracle import MiracleMotorsBus, MIRACLE_SPECS, get_joint_names, get_hand_joint_names, MIRACLE_ZERO_POSE_4Q
 from lerobot.utils.errors import DeviceAlreadyConnectedError, DeviceNotConnectedError
 
 from ..robot import Robot
@@ -143,6 +143,8 @@ class MiracleRobotROS2(Robot):
         for cam in self.cameras.values():
             cam.connect()
 
+        # Go to zero
+        self.go_to_zero()
         logger.info(f"{self} connected via ROS2 Service.")
 
     def disconnect(self) -> None:
@@ -263,7 +265,7 @@ class MiracleRobotROS2(Robot):
             hand_state_key = f"{arm}_hand_state"
             if hand_state_key in action:
                 hand_state = int(action[hand_state_key])
-                if 1 <= hand_state <= 6:
+                if 1 <= hand_state <= 7:
                     self.buses[arm].send_hand_command(hand_state)
                 result[hand_state_key] = hand_state
 
@@ -280,9 +282,22 @@ class MiracleRobotROS2(Robot):
         """Get the last control_joint returned by ROS2."""
         return self._last_control_joint
 
+    def go_to_zero(self) -> None:
+        """Move robot to zero position."""
+        if not self.is_connected:
+            raise DeviceNotConnectedError(f"{self} is not connected.")
+
+        # MIRACLE_ZERO_POSE: [x, y, z, qx, qy, qz, qw]
+        zero_pose = np.array(MIRACLE_ZERO_POSE_4Q[:7], dtype=np.float32)
+
+        for arm in self.arms:
+            self.buses[arm].pose_write(zero_pose)
+
+        logger.info(f"{self} moved to zero position.")
+
     def process_info_before_action(self, info: dict[str, Any] | None) -> None:
         """处理 pipeline 传递的 info，配置机器人参数"""
         if info is None:
             return
-        
+
         #go home的逻辑交给ProcessorStep处理。

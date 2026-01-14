@@ -38,8 +38,8 @@ class MiracleGamepadController(InputController):
 
     def __init__(
         self,
-        translation_delta_step: float = 0.003,  # 3mm
-        rotation_delta_step: float = 3,  # 3 degrees
+        translation_delta_step: float = 0.1,  #100mm
+        rotation_delta_step: float = 20,  # 3 degrees
         gripper_delta_step: float = 0.1,  # 10% step (deprecated, use hand_state)
         deadzone: float = 0.1,
     ):
@@ -245,11 +245,11 @@ class MiracleGamepadController(InputController):
         hat = self._get_hat_value('dpad')
 
         deltas = {
-            "x_delta": left_y * self.translation_delta_step * speed_factor,
+            "x_delta": -left_y * self.translation_delta_step * speed_factor,
             "y_delta": -left_x * self.translation_delta_step * speed_factor,
             "z_delta": -right_y * self.translation_delta_step * speed_factor,
-            "roll_delta": hat[0] * self.rotation_delta_step * speed_factor,
-            "pitch_delta": -hat[1] * self.rotation_delta_step * speed_factor,
+            "roll_delta": -hat[1] * self.rotation_delta_step * speed_factor,
+            "pitch_delta": -hat[0] * self.rotation_delta_step * speed_factor,
             "yaw_delta": right_x * self.rotation_delta_step * speed_factor,
         }
 

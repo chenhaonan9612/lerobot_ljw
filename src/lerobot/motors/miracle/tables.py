@@ -84,5 +84,5 @@ def get_hand_joint_names(arm_namespace: str) -> list[str]:
 
 
 # MiracleRobot 的默认零点位姿 [x, y, z, roll, pitch, yaw, gripper]
-# 原始四元数 xyzw: [0.513666, 0.492683, 0.505794, 0.487426]
 MIRACLE_ZERO_POSE = [0.273367, -0.244208, 0.892534, 1.583985, -0.039335, 1.567921, 0.0]
+MIRACLE_ZERO_POSE_4Q = [0.273367, -0.244208, 0.892534, 0.513666, 0.492683, 0.505794, 0.487426]
