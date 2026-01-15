@@ -149,7 +149,7 @@ class ROS2ServiceBridgeNode(Node):
 
         # Build request for hand control
         json_data = {
-            "hardware_type": "right_hand",
+            "hardware_type": "right_hand" if self.arm_namespace == "right_arm" else "left_hand",
             "grasp_type": GRASP_TYPE_NAMES[grasp_type],
         }
 

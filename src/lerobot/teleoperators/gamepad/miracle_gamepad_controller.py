@@ -41,7 +41,7 @@ class MiracleGamepadController(InputController):
         translation_delta_step: float = 0.1,  #100mm
         rotation_delta_step: float = 20,  # 3 degrees
         gripper_delta_step: float = 0.1,  # 10% step (deprecated, use hand_state)
-        deadzone: float = 0.1,
+        deadzone: float = 0.15,
     ):
         if pygame is None:
             raise ImportError("pygame is required. Install it with: pip install pygame")

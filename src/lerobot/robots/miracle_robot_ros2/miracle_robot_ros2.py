@@ -16,7 +16,7 @@ import numpy as np
 
 from lerobot.cameras.utils import make_cameras_from_configs
 from lerobot.motors import Motor, MotorNormMode
-from lerobot.motors.miracle import MiracleMotorsBus, MIRACLE_SPECS, get_joint_names, get_hand_joint_names, MIRACLE_ZERO_POSE_4Q
+from lerobot.motors.miracle import MiracleMotorsBus, MIRACLE_SPECS, get_joint_names, get_hand_joint_names, MIRACLE_ZERO_POSE_RIGHT_4Q,MIRACLE_ZERO_POSE_LEFT_4Q
 from lerobot.utils.errors import DeviceAlreadyConnectedError, DeviceNotConnectedError
 
 from ..robot import Robot
@@ -288,9 +288,10 @@ class MiracleRobotROS2(Robot):
             raise DeviceNotConnectedError(f"{self} is not connected.")
 
         # MIRACLE_ZERO_POSE: [x, y, z, qx, qy, qz, qw]
-        zero_pose = np.array(MIRACLE_ZERO_POSE_4Q[:7], dtype=np.float32)
 
         for arm in self.arms:
+            temp= MIRACLE_ZERO_POSE_RIGHT_4Q if arm == "right_arm" else MIRACLE_ZERO_POSE_LEFT_4Q
+            zero_pose = np.array(temp[:7], dtype=np.float32)
             self.buses[arm].pose_write(zero_pose)
 
         logger.info(f"{self} moved to zero position.")

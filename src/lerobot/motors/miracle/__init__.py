@@ -17,7 +17,7 @@
 from enum import IntEnum
 
 from .miracle import MiracleMotorsBus
-from .tables import MIRACLE_SPECS, MOTOR_NAMES, get_joint_names, get_hand_joint_names, MIRACLE_ZERO_POSE, MIRACLE_ZERO_POSE_4Q
+from .tables import MIRACLE_SPECS, MOTOR_NAMES, get_joint_names, get_hand_joint_names, MIRACLE_ZERO_POSE, MIRACLE_ZERO_POSE_RIGHT_4Q, MIRACLE_ZERO_POSE_LEFT_4Q
 
 
 class HandGraspType(IntEnum):
@@ -50,5 +50,6 @@ __all__ = [
     "MIRACLE_ZERO_POSE",
     "HandGraspType",
     "GRASP_TYPE_NAMES",
-    "MIRACLE_ZERO_POSE_4Q",
+    "MIRACLE_ZERO_POSE_RIGHT_4Q",
+    "MIRACLE_ZERO_POSE_LEFT_4Q",
 ]

@@ -1,9 +1,19 @@
 # ros2 运行在当前项目中，在部署环境时需要执行的命令
 
-cd ros2/
 source /opt/ros/jazzy/setup.bash
-colcon build --packages-select robot_msg
-source install/setup.bash
+colcon build --packages-select robot_msg #在有更新的时候 build
+source ros2/install/setup.bash
+
+# MiracleRobot 网络
+
+ip 地址： 192.168.22.125
+网络： miracle_test
+
+# ros2 网络配置
+
+export ROS_DOMAIN_ID=188
+export FASTDDS_BUILTIN_TRANSPORTS=UDPv4
+export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 
 # gamepad 录制 MiracleRobot 数据
 
@@ -34,7 +44,9 @@ accelerate launch \
  --batch_size=8 \
  --save_freq=4000
 
-python src/lerobot/scripts/compute_norm_stats_without_image.py.py\
+# 计算经过 DataProcessPipeline 后的数据的 norm_stats
+
+python src/lerobot/scripts/compute_norm_stats_without_image.py\
  --policy.type=pi05 \
  --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled \
  --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \
