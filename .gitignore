@@ -174,7 +174,7 @@ outputs/
 # Dev folders
 .cache/*
 *.stl
-*.urdf
+# *.urdf
 *.xml
 *.part
 
@@ -183,10 +183,11 @@ Business/
 data_yellow/
 silver_business/
 tianqirobotics/
-asset/
+asset/data/
 
 #claude
 .claude/
+.kiro/
 
 #ros2
 install/
