@@ -69,27 +69,6 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
     reference_ee_pose: tuple[np.ndarray, np.ndarray] | None = field(default=None, init=False, repr=False)
     _initialized: bool = field(default=False, init=False, repr=False)
 
-    import numpy as np
-    from scipy.spatial.transform import Rotation
-
-    def quat_mul_wxyz(self,q1, q2):
-        """
-        Hamilton product: q = q1 ⊗ q2
-        q1,q2 are [w, x, y, z]
-        """
-        w1, x1, y1, z1 = q1
-        w2, x2, y2, z2 = q2
-        return np.array([
-            w1*w2 - x1*x2 - y1*y2 - z1*z2,
-            w1*x2 + x1*w2 + y1*z2 - z1*y2,
-            w1*y2 - x1*z2 + y1*w2 + z1*x2,
-            w1*z2 + x1*y2 - y1*x2 + z1*w2
-        ], dtype=float)
-
-    def quat_normalize(self,q):
-        n = np.linalg.norm(q)
-        return q if n == 0 else (q / n)
-
     def __call__(self, transition: EnvTransition) -> EnvTransition:
         self._current_transition = transition.copy()
         new_transition = self._current_transition
@@ -117,7 +96,7 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
         # 确定参考位姿
         if self.use_latched_reference:
             if not self._initialized or self.reference_ee_pose is None:
-                self.referencequat_mul_wxyz_ee_pose = (current_xyz.copy(), current_wxyz.copy())
+                self.reference_ee_pose = (current_xyz.copy(), current_wxyz.copy())
                 self._initialized = True
             ref_xyz, ref_wxyz = self.reference_ee_pose
         else:
@@ -130,47 +109,16 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
         delta_roll = action.get("roll_delta", 0.0)
         delta_pitch = action.get("pitch_delta", 0.0)
         delta_yaw = action.get("yaw_delta", 0.0)
-        print("-------------delta xyzrpy---------------")
-        print(delta_x, delta_y, delta_z, delta_roll, delta_pitch, delta_yaw)
-        # 应用平移增量
-        new_xyz = ref_xyz + np.array([delta_x, delta_y, delta_z])
-        print("-------------new xyz---------------")
-        print(new_xyz)
 
+        # 方法1: 使用旋转矩阵
+        # new_xyz, new_wxyz = self._apply_delta_with_rotation(
+        #     ref_xyz, ref_wxyz, delta_x, delta_y, delta_z, delta_roll, delta_pitch, delta_yaw
+        # )
 
-        # # 应用四元数转换
-        # # 当前姿态 (wxyz)
-        # q_current_wxyz = np.array(current_wxyz, dtype=float)
-        # q_current_wxyz = self.quat_normalize(q_current_wxyz)
-        # print("-------------q_current_wxyz---------------")
-        # print(q_current_wxyz)
-        # # delta rpy -> delta quat (wxyz)
-        # delta_rot_euler = np.radians([delta_roll, delta_pitch, delta_yaw])
-        # q_delta_xyzw = Rotation.from_euler('xyz', delta_rot_euler).as_quat()
-        # q_delta_wxyz = np.array([q_delta_xyzw[3], q_delta_xyzw[0], q_delta_xyzw[1], q_delta_xyzw[2]])
-        # q_delta_wxyz = self.quat_normalize(q_delta_wxyz)
-
-        # # 组合（局部/body）
-        # new_wxyz = self.quat_mul_wxyz(q_current_wxyz, q_delta_wxyz)
-        # new_wxyz = self.quat_normalize(new_wxyz)
-
-        # print("-------------new wxyz---------------")
-        # print(new_wxyz)
-
-        # 应用旋转增量
-        current_xyzw = np.array([current_wxyz[1], current_wxyz[2], current_wxyz[3], current_wxyz[0]])
-        current_rot = Rotation.from_quat(current_xyzw)
-        print("-------------current rot---------------")
-        print(current_rot)
-        delta_rot_euler = np.radians([delta_roll, delta_pitch, delta_yaw])
-        delta_rot = Rotation.from_euler('xyz', delta_rot_euler)
-        new_rot = current_rot * delta_rot
-        new_wxyz = new_rot.as_quat()
-        new_wxyz = np.array([new_wxyz[3], new_wxyz[0], new_wxyz[1], new_wxyz[2]])
-        print("-------------new rot---------------")
-        print(new_rot)
-        print("-------------new wxyz---------------")
-        print(new_wxyz)
+        # 方法2: 使用齐次变换矩阵(当前使用)
+        new_xyz, new_wxyz = self._apply_delta_with_homogeneous_transform(
+            ref_xyz, ref_wxyz, delta_x, delta_y, delta_z, delta_roll, delta_pitch, delta_yaw
+        )
 
         # 用绝对末端执行器位姿更新动作（带 arm 前缀）
         action[f"{arm}_ee_pos.x"] = float(new_xyz[0])
@@ -220,6 +168,76 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
         """重置内部状态"""
         self.reference_ee_pose = None
         self._initialized = False
+
+    def _apply_delta_with_rotation(
+        self,
+        ref_xyz: np.ndarray,
+        ref_wxyz: np.ndarray,
+        delta_x: float,
+        delta_y: float,
+        delta_z: float,
+        delta_roll: float,
+        delta_pitch: float,
+        delta_yaw: float,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """使用旋转矩阵应用增量(默认方法)"""
+        ref_xyzw = np.array([ref_wxyz[1], ref_wxyz[2], ref_wxyz[3], ref_wxyz[0]])
+        ref_rot = Rotation.from_quat(ref_xyzw)
+        delta_rot_euler = np.radians([delta_roll, delta_pitch, delta_yaw])
+        delta_rot = Rotation.from_euler('xyz', delta_rot_euler)
+        new_rot = ref_rot * delta_rot
+        new_wxyz = new_rot.as_quat()
+        new_wxyz = np.array([new_wxyz[3], new_wxyz[0], new_wxyz[1], new_wxyz[2]])
+        delta_xyz_local = np.array([delta_x, delta_y, delta_z])
+        delta_xyz_world = ref_rot.apply(delta_xyz_local)
+        new_xyz = ref_xyz + delta_xyz_world
+        return new_xyz, new_wxyz
+
+    def _apply_delta_with_homogeneous_transform(
+        self,
+        ref_xyz: np.ndarray,
+        ref_wxyz: np.ndarray,
+        delta_x: float,
+        delta_y: float,
+        delta_z: float,
+        delta_roll: float,
+        delta_pitch: float,
+        delta_yaw: float,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """使用齐次变换矩阵应用增量(可选替换方法)
+
+        Args:
+            ref_xyz: 参考位置 [x, y, z]
+            ref_wxyz: 参考四元数 [w, x, y, z]
+            delta_x/y/z: 局部坐标系平移增量
+            delta_roll/pitch/yaw: 局部坐标系旋转增量(度)
+
+        Returns:
+            (new_xyz, new_wxyz): 新位置和四元数
+        """
+        # 构建参考位姿的齐次变换矩阵 T_ref (4x4)
+        ref_xyzw = np.array([ref_wxyz[1], ref_wxyz[2], ref_wxyz[3], ref_wxyz[0]])
+        ref_rot = Rotation.from_quat(ref_xyzw)
+        T_ref = np.eye(4)
+        T_ref[:3, :3] = ref_rot.as_matrix()
+        T_ref[:3, 3] = ref_xyz
+
+        # 构建增量变换矩阵 T_delta (4x4)
+        delta_rot = Rotation.from_euler('xyz', np.radians([delta_roll, delta_pitch, delta_yaw]))
+        T_delta = np.eye(4)
+        T_delta[:3, :3] = delta_rot.as_matrix()
+        T_delta[:3, 3] = [delta_x, delta_y, delta_z]
+
+        # 应用变换: T_new = T_ref @ T_delta
+        T_new = T_ref @ T_delta
+
+        # 提取新位姿
+        new_xyz = T_new[:3, 3]
+        new_rot = Rotation.from_matrix(T_new[:3, :3])
+        new_quat_xyzw = new_rot.as_quat()
+        new_wxyz = np.array([new_quat_xyzw[3], new_quat_xyzw[0], new_quat_xyzw[1], new_quat_xyzw[2]])
+
+        return new_xyz, new_wxyz
 
 
 
