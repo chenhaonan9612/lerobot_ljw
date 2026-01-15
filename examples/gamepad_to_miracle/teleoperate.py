@@ -37,12 +37,11 @@ from lerobot.processor.piper_processor import (
     PoseDeltaToReverseObservationLocalProcessorStep,
 )
 from lerobot.processor.ros2_processor import EEDeltaToAbsoluteWithArmPrefix
-from lerobot.motors.miracle import MIRACLE_ZERO_POSE
+from lerobot.motors.miracle import MIRACLE_ZERO_POSE, MIRACLE_SPECS
 from lerobot.robots.miracle_robot_ros2.config_miracle_robot_ros2 import MiracleRobotROS2Config
 from lerobot.robots.miracle_robot_ros2.miracle_robot_ros2 import MiracleRobotROS2, get_joint_names
 from lerobot.utils.control_utils import init_keyboard_listener
 from lerobot.utils.utils import log_say, init_logging
-from lerobot.motors.piper import PIPER_SPECS
 
 FPS = 30
 
@@ -76,7 +75,11 @@ def main():
 
     # Get motor names for this arm
     motor_names = get_joint_names(args.arm)
-    motor_names_with_gripper = motor_names + ["gripper"]
+    motor_names_with_gripper = motor_names + [f"{args.arm}_gripper"]
+
+    # Build joint limits with arm prefix for gripper
+    joint_limits = dict(MIRACLE_SPECS["joint_limits"])
+    joint_limits[f"{args.arm}_gripper"] = MIRACLE_SPECS["gripper_limits"]["gripper"]
 
     # Build processor pipelines based on control mode
     if args.control_mode == "joint":
@@ -92,7 +95,7 @@ def main():
                 JointDeltaToAbsolute(
                     motor_names=motor_names_with_gripper,
                     max_delta=0.05,
-                    joint_limits=dict(PIPER_SPECS["joint_limits"], **PIPER_SPECS["gripper_limits"]),
+                    joint_limits=joint_limits,
                 ),
             ],
             to_transition=robot_action_observation_to_transition,
@@ -106,7 +109,7 @@ def main():
                 RobotInfoProcessorStep(robot),
                 JointDeltaToReverseObservationProcessorStep(
                     motor_names=motor_names_with_gripper,
-                    joint_limits=dict(PIPER_SPECS["joint_limits"], **PIPER_SPECS["gripper_limits"]),
+                    joint_limits=joint_limits,
                 ),
             ],
             to_transition=robot_action_observation_info_to_transition,
