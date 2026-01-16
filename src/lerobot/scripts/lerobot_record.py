@@ -369,6 +369,7 @@ def record_loop(
         sent_action = robot.send_action(robot_action_to_send)
 
         # Apply post processor to sent_action if provided
+        #在Miracle ROS中，把action给Miracle机器人执行后，会返回给我一个该执行action的关节逆解，需要存到dataset中，用于模型训练
         if "robot_action_post_processor" in kwargs and kwargs["robot_action_post_processor"] is not None:
             post_action = kwargs["robot_action_post_processor"]((sent_action, obs))
             action_values = {**action_values, **post_action}

@@ -25,15 +25,25 @@ which communicates via ROS2 Service.
 MIRACLE_SPECS = {
     "num_joints": 7,  # 7 arm joints
     "num_motors": 8,  # 7 joints + 1 gripper
-    "joint_limits": {
-        # Joint limits in radians (当前没有限制)
-        "joint_1": (-10000, 10000),   # -150.0, 150.0 degrees
-        "joint_2": (-10000, 10000),            # 0, 180.0 degrees
-        "joint_3": (-10000, 10000),          # -170, 0 degrees
-        "joint_4": (-10000, 10000),      # -100.0, 100.0 degrees
-        "joint_5": (-10000, 10000),        # -70.0, 70.0 degrees
-        "joint_6": (-10000, 10000),  # -120.0, 120.0 degrees
-        "joint_7": (-10000, 10000),           # Gripper: normalized 0-1
+    "right_arm_joint_limits": {
+        # Joint limits in radians (from URDF)
+        "joint_1": (-2.9, 2.9),
+        "joint_2": (-1.98, 1.9),
+        "joint_3": (-3.14, 3.14),
+        "joint_4": (-2.313, 1.879),  
+        "joint_5": (-2.9, 2.9),
+        "joint_6": (-0.543, 0.543),
+        "joint_7": (-1.52, 1.52),
+    },
+    "left_arm_joint_limits": {
+        # Joint limits in radians (from URDF)
+        "joint_1": (-2.9, 2.9),
+        "joint_2": (-1.98, 1.9),
+        "joint_3": (-3.14, 3.14),
+        "joint_4": (-1.879, 2.313), 
+        "joint_5": (-2.9, 2.9),
+        "joint_6": (-0.543, 0.543),
+        "joint_7": (-1.52, 1.52),
     },
     "gripper_limits": {"gripper": (0.0, 10.0)},  # 灵巧手，不同的姿势
 }
@@ -66,7 +76,8 @@ HAND_MOTOR_IDS = {
 
 # Default positions
 DEFAULT_POSITIONS = {
-    "init": [0,1.56,0,-1.56,-1.52,0,0],  # Home position
+    "init": [0.273367, -0.244208, 0.892534, 1.583985, -0.039335, 1.567921, 0.0],  # Home position
+    "safe_disable": [0.273367, -0.244208, 0.892534, 1.583985, -0.039335, 1.567921, 0.0]
 }
 
 # ROS2 Service timeout
