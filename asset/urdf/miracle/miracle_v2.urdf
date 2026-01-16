@@ -1,0 +1,1616 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This URDF was automatically created by SolidWorks to URDF Exporter! Originally created by Stephen Brawner (brawner@gmail.com) 
+     Commit Version: 1.6.0-1-g15f4949  Build Version: 1.6.7594.29634
+     For more information, please see http://wiki.ros.org/sw_urdf_exporter -->
+<robot name="miracle_v2">
+ 
+  <link name="base_link_dummy">
+  </link>
+  <joint name="base_link_joint" type="fixed">
+    <origin rpy="0 0 0" xyz="0 0 0"/>
+    <parent link="base_link_dummy"/>
+    <child link="base_link"/>
+  </joint>
+
+  <link
+    name="base_link">
+    <inertial>
+      <origin
+        xyz="-0.000519006445616213 0.00419904488895136 0.0495845398145468"
+        rpy="0 0 0" />
+      <mass
+        value="53.8650898432105" />
+      <inertia
+        ixx="0.603415933721514"
+        ixy="-1.8147156385711E-05"
+        ixz="-0.00425210065532369"
+        iyy="0.467310314601199"
+        iyz="0.000330809759928781"
+        izz="0.980439965487673" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/base_link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.529411764705882 0.549019607843137 0.549019607843137 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/base_link.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <link
+    name="leg_link1">
+    <inertial>
+      <origin
+        xyz="-0.271195010811552 -0.124883735294292 -0.0687818301465127"
+        rpy="0 0 0" />
+      <mass
+        value="10.4113002550501" />
+      <inertia
+        ixx="0.0757203815857889"
+        ixy="-0.0802921299120471"
+        ixz="-0.000209076235440434"
+        iyy="0.223651844447967"
+        iyz="-0.000433217328481211"
+        izz="0.258982413501416" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/leg_link1.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/leg_link1.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="leg_joint1"
+    type="revolute">
+    <origin
+      xyz="-0.075112 0.076499 0.135"
+      rpy="-1.5708 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="leg_link1" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="-0.872"
+      upper="0.0"
+      effort="411.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="leg_link2">
+    <inertial>
+      <origin
+        xyz="0.263257821203893 -0.000301525237075218 -0.0642793983936859"
+        rpy="0 0 0" />
+      <mass
+        value="7.67836182363397" />
+      <inertia
+        ixx="0.0109721980372309"
+        ixy="-0.000283356295919451"
+        ixz="3.74815888508528E-05"
+        iyy="0.0932097771820928"
+        iyz="3.09182009282402E-06"
+        izz="0.0984644899397478" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/leg_link2.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.647058823529412 0.619607843137255 0.588235294117647 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/leg_link2.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="leg_joint2"
+    type="revolute">
+    <origin
+      xyz="-0.41217 -0.18061 0.003"
+      rpy="0 0 0" />
+    <parent
+      link="leg_link1" />
+    <child
+      link="leg_link2" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-2.0944"
+      upper="0.0"
+      effort="411.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="leg_link3">
+    <inertial>
+      <origin
+        xyz="-8.18742866915967E-05 -0.0722117178179866 -0.0811155975660379"
+        rpy="0 0 0" />
+      <mass
+        value="2.92415338277129" />
+      <inertia
+        ixx="0.0114752453222663"
+        ixy="-8.17703205379742E-06"
+        ixz="-1.05532238869646E-06"
+        iyy="0.0085245207569818"
+        iyz="-0.000253205416150581"
+        izz="0.0116697416510862" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/leg_link3.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/leg_link3.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="leg_joint3"
+    type="revolute">
+    <origin
+      xyz="0.39 0 0"
+      rpy="0 0 0" />
+    <parent
+      link="leg_link2" />
+    <child
+      link="leg_link3" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="-1.57"
+      upper="1.0472"
+      effort="194.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="leg_link4">
+    <inertial>
+      <origin
+        xyz="-0.00474211035679636 0.00194505277976471 0.184047473280085"
+        rpy="0 0 0" />
+      <mass
+        value="9.40713165719347" />
+      <inertia
+        ixx="0.0802015192686732"
+        ixy="2.78948435031316E-06"
+        ixz="0.00060903574297233"
+        iyy="0.0624201831644284"
+        iyz="-1.16936023352308E-06"
+        izz="0.0293721971720283" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/leg_link4.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/leg_link4.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="leg_joint4"
+    type="revolute">
+    <origin
+      xyz="0 -0.1605 -0.0795"
+      rpy="1.5708 0 0" />
+    <parent
+      link="leg_link3" />
+    <child
+      link="leg_link4" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="66.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="chest_camera_link">
+    <inertial>
+      <origin
+        xyz="-0.00210294629867669 -5.07965607166039E-05 0.0189461982240728"
+        rpy="0 0 0" />
+      <mass
+        value="0.284516576256792" />
+      <inertia
+        ixx="4.39393839935347E-05"
+        ixy="1.69417996974408E-07"
+        ixz="-6.01996248143246E-06"
+        iyy="0.000328550774858269"
+        iyz="-1.52354167335028E-07"
+        izz="0.000317700174258114" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/chest_camera_link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/chest_camera_link.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="chest_camera_joint"
+    type="fixed">
+    <origin
+      xyz="0.0858 0 0.22108"
+      rpy="1.5708 0 1.5708" />
+    <parent
+      link="leg_link4" />
+    <child
+      link="chest_camera_link" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="left_arm_link1">
+    <inertial>
+      <origin
+        xyz="-0.000318936056089736 5.12702318313796E-05 0.0640830886312971"
+        rpy="0 0 0" />
+      <mass
+        value="1.35640237394264" />
+      <inertia
+        ixx="0.00150791852468649"
+        ixy="-1.70080787011198E-06"
+        ixz="-4.71361381268117E-05"
+        iyy="0.00159950208340073"
+        iyz="2.71761474735512E-07"
+        izz="0.00164676479081659" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/left_arm_link1.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/left_arm_link1.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_arm_joint1"
+    type="revolute">
+    <origin
+      xyz="-1.152E-05 0.1675 0.265"
+      rpy="-1.5708 0 0" />
+    <parent
+      link="leg_link4" />
+    <child
+      link="left_arm_link1" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-2.9"
+      upper="2.9"
+      effort="66.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="left_arm_link2">
+    <inertial>
+      <origin
+        xyz="0.129510828205791 -2.55193738186721E-05 -0.038181315329387"
+        rpy="0 0 0" />
+      <mass
+        value="1.23951348775689" />
+      <inertia
+        ixx="0.00100014655410966"
+        ixy="5.85260506182475E-07"
+        ixz="0.000140109992574545"
+        iyy="0.00229624512669732"
+        iyz="-1.60951178278238E-06"
+        izz="0.00236112562606856" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/left_arm_link2.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/left_arm_link2.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_arm_joint2"
+    type="revolute">
+    <origin
+      xyz="0.046012 0 0.072008"
+      rpy="3.1416 -1.5708 0" />
+    <parent
+      link="left_arm_link1" />
+    <child
+      link="left_arm_link2" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-1.98"
+      upper="1.9"
+      effort="66.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="left_arm_link3">
+    <inertial>
+      <origin
+        xyz="-0.000438523986547784 -0.000583704188368284 0.114922077329293"
+        rpy="0 0 0" />
+      <mass
+        value="1.04845258379033" />
+      <inertia
+        ixx="0.00103652939684276"
+        ixy="3.69957238007713E-07"
+        ixz="3.76685287433405E-05"
+        iyy="0.000915821605679743"
+        iyz="-1.46051009034138E-05"
+        izz="0.000894826887932473" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/left_arm_link3.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/left_arm_link3.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_arm_joint3"
+    type="revolute">
+    <origin
+      xyz="0.21639 0 -0.046"
+      rpy="1.5708 -1.5708 1.5708" />
+    <parent
+      link="left_arm_link2" />
+    <child
+      link="left_arm_link3" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="29.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="left_arm_link4">
+    <inertial>
+      <origin
+        xyz="0.0730039789950934 9.93810242308768E-05 -0.0321414881812575"
+        rpy="0 0 0" />
+      <mass
+        value="0.625261427400276" />
+      <inertia
+        ixx="0.000403412652548404"
+        ixy="1.12014754920044E-07"
+        ixz="5.44782214342178E-05"
+        iyy="0.000460847569421829"
+        iyz="-1.21967511334426E-06"
+        izz="0.000490428829031072" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/left_arm_link4.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/left_arm_link4.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_arm_joint4"
+    type="revolute">
+    <origin
+      xyz="0 0.0406 0.13683"
+      rpy="-1.5708 -1.5708 0" />
+    <parent
+      link="left_arm_link3" />
+    <child
+      link="left_arm_link4" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-1.879"
+      upper="2.313"
+      effort="29.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="left_arm_link5">
+    <inertial>
+      <origin
+        xyz="0.000740023582989996 0.000278848012807642 0.0570279614371294"
+        rpy="0 0 0" />
+      <mass
+        value="0.711152479696439" />
+      <inertia
+        ixx="0.000770668234400484"
+        ixy="7.81575887922998E-07"
+        ixz="3.57242202823248E-07"
+        iyy="0.000625318470436552"
+        iyz="2.31049465703252E-05"
+        izz="0.000399321404564416" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/left_arm_link5.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/left_arm_link5.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_arm_joint5"
+    type="revolute">
+    <origin
+      xyz="0.131 0 -0.0406"
+      rpy="1.5708 0 1.5708" />
+    <parent
+      link="left_arm_link4" />
+    <child
+      link="left_arm_link5" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-2.9"
+      upper="2.9"
+      effort="11.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="left_arm_link6">
+    <inertial>
+      <origin
+        xyz="-1.55988361664194E-05 -0.00340247460703097 -0.0346824879595546"
+        rpy="0 0 0" />
+      <mass
+        value="0.262976926788487" />
+      <inertia
+        ixx="0.000122848104953391"
+        ixy="-1.04824495074427E-10"
+        ixz="-8.09511159814698E-11"
+        iyy="9.24933499835844E-05"
+        iyz="-1.9778016978899E-06"
+        izz="0.000116342465971341" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/left_arm_link6.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/left_arm_link6.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_arm_joint6"
+    type="revolute">
+    <origin
+      xyz="0 0.035 0.158"
+      rpy="-1.5708 -1.5708 0" />
+    <parent
+      link="left_arm_link5" />
+    <child
+      link="left_arm_link6" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-0.543"
+      upper="0.543"
+      effort="11.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="left_arm_link7">
+    <inertial>
+      <origin
+        xyz="0.0433229382568919 1.36668584838073E-05 -0.0193193875729519"
+        rpy="0 0 0" />
+      <mass
+        value="0.142561712413986" />
+      <inertia
+        ixx="0.000100836011180185"
+        ixy="-2.61928363838241E-08"
+        ixz="3.93984083110071E-07"
+        iyy="8.55342985677424E-05"
+        iyz="-1.97878537111654E-08"
+        izz="9.89959194773484E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/left_arm_link7.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/left_arm_link7.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_arm_joint7"
+    type="revolute">
+    <origin
+      xyz="0 -0.0345 -0.035"
+      rpy="1.5708 0 0" />
+    <parent
+      link="left_arm_link6" />
+    <child
+      link="left_arm_link7" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="-1.52"
+      upper="1.52"
+      effort="4.8"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="left_hand_mount_link">
+    <inertial>
+      <origin
+        xyz="-0.0020793836058017 -0.000675052517593921 -0.0142911110636965"
+        rpy="0 0 0" />
+      <mass
+        value="0.0130662739166571" />
+      <inertia
+        ixx="1.46749200523484E-06"
+        ixy="-2.78760048912966E-21"
+        ixz="5.37970553186168E-14"
+        iyy="1.46749200523484E-06"
+        iyz="-6.41129748203819E-14"
+        izz="2.71721277852539E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/left_hand_mount_link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.603921568627451 0.556862745098039 0 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/left_hand_mount_link.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_hand_mount_joint"
+    type="fixed">
+    <origin
+      xyz="0.089 0 -0.0345"
+      rpy="0 1.5708 0" />
+    <parent
+      link="left_arm_link7" />
+    <child
+      link="left_hand_mount_link" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="right_arm_link1">
+    <inertial>
+      <origin
+        xyz="-0.004867440186375 2.58770697638688E-05 0.0631156802358992"
+        rpy="0 0 0" />
+      <mass
+        value="1.20657824300813" />
+      <inertia
+        ixx="0.00143166781600315"
+        ixy="1.75250400479474E-07"
+        ixz="-4.88800377232817E-05"
+        iyy="0.0013084367293573"
+        iyz="2.39581087506333E-07"
+        izz="0.00135031453017581" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/right_arm_link1.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/right_arm_link1.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_arm_joint1"
+    type="revolute">
+    <origin
+      xyz="0 -0.1675 0.26501"
+      rpy="1.5708 0 0" />
+    <parent
+      link="leg_link4" />
+    <child
+      link="right_arm_link1" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-2.9"
+      upper="2.9"
+      effort="66.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="right_arm_link2">
+    <inertial>
+      <origin
+        xyz="0.128743865512411 -2.6407721778865E-05 -0.0381985706276642"
+        rpy="0 0 0" />
+      <mass
+        value="1.22424694990716" />
+      <inertia
+        ixx="0.000996602113815033"
+        ixy="4.22118910315564E-07"
+        ixz="0.000139285522864428"
+        iyy="0.0022696516559075"
+        iyz="-1.79340987022085E-06"
+        izz="0.00233527083120541" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/right_arm_link2.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/right_arm_link2.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_arm_joint2"
+    type="revolute">
+    <origin
+      xyz="0.045995 -2.2539E-05 0.072006"
+      rpy="3.1416 -1.5708 0" />
+    <parent
+      link="right_arm_link1" />
+    <child
+      link="right_arm_link2" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-1.98"
+      upper="1.9"
+      effort="66.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="right_arm_link3">
+    <inertial>
+      <origin
+        xyz="-0.000418311710326219 0.00107769479098163 0.114569457736301"
+        rpy="0 0 0" />
+      <mass
+        value="1.03740151474189" />
+      <inertia
+        ixx="0.00101382579979959"
+        ixy="-2.48392845986968E-06"
+        ixz="3.82338542730486E-05"
+        iyy="0.000914666597884863"
+        iyz="1.51779651174164E-05"
+        izz="0.000870778168915491" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/right_arm_link3.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/right_arm_link3.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_arm_joint3"
+    type="revolute">
+    <origin
+      xyz="0.21639 -1.2426E-05 -0.045999"
+      rpy="1.5708 -1.5708 1.5708" />
+    <parent
+      link="right_arm_link2" />
+    <child
+      link="right_arm_link3" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="29.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="right_arm_link4">
+    <inertial>
+      <origin
+        xyz="0.0723762302265443 -5.88919076838224E-07 -0.0315651320354609"
+        rpy="0 0 0" />
+      <mass
+        value="0.629489240718919" />
+      <inertia
+        ixx="0.000400745194090114"
+        ixy="-3.96170674279951E-08"
+        ixz="5.36747180328382E-05"
+        iyy="0.000455540633012794"
+        iyz="-1.22846413417996E-06"
+        izz="0.000486402416159148" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/right_arm_link4.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/right_arm_link4.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_arm_joint4"
+    type="revolute">
+    <origin
+      xyz="0 -0.040601 0.13683"
+      rpy="1.5708 -1.5708 0" />
+    <parent
+      link="right_arm_link3" />
+    <child
+      link="right_arm_link4" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-2.313"
+      upper="1.879"
+      effort="29.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="right_arm_link5">
+    <inertial>
+      <origin
+        xyz="-2.62266863495231E-05 -5.59707607589166E-05 0.0569332325681071"
+        rpy="0 0 0" />
+      <mass
+        value="0.702048166627851" />
+      <inertia
+        ixx="0.000781195056696404"
+        ixy="-9.25024486792694E-07"
+        ixz="6.0583812745735E-07"
+        iyy="0.000638193306349142"
+        iyz="-2.3020975474612E-05"
+        izz="0.000397251212324119" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/right_arm_link5.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/right_arm_link5.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_arm_joint5"
+    type="revolute">
+    <origin
+      xyz="0.131 0 -0.0406"
+      rpy="-1.5708 0 -1.5708" />
+    <parent
+      link="right_arm_link4" />
+    <child
+      link="right_arm_link5" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-2.9"
+      upper="2.9"
+      effort="11.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="right_arm_link6">
+    <inertial>
+      <origin
+        xyz="-1.76719197141351E-05 -0.00316025520677438 -0.0347097171474077"
+        rpy="0 0 0" />
+      <mass
+        value="0.261101154322293" />
+      <inertia
+        ixx="0.000121042710480504"
+        ixy="-1.30618763978844E-10"
+        ixz="3.93423742764182E-10"
+        iyy="9.22910129512081E-05"
+        iyz="-1.97782499662877E-06"
+        izz="0.000114534910400213" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/right_arm_link6.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/right_arm_link6.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_arm_joint6"
+    type="revolute">
+    <origin
+      xyz="0 -0.035 0.158"
+      rpy="1.5708 1.5708 0" />
+    <parent
+      link="right_arm_link5" />
+    <child
+      link="right_arm_link6" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-0.543"
+      upper="0.543"
+      effort="11.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="right_arm_link7">
+    <inertial>
+      <origin
+        xyz="0.0433958973212991 1.56944248809188E-05 -0.0207496075694069"
+        rpy="0 0 0" />
+      <mass
+        value="0.147312193685467" />
+      <inertia
+        ixx="0.000104736622981836"
+        ixy="-2.58995235658212E-08"
+        ixz="-5.05703033665021E-07"
+        iyy="8.91041926982084E-05"
+        iyz="-1.9801647167029E-08"
+        izz="9.9943088628026E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/right_arm_link7.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/right_arm_link7.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_arm_joint7"
+    type="revolute">
+    <origin
+      xyz="0 -0.0345 -0.034998"
+      rpy="-1.5708 0 3.1416" />
+    <parent
+      link="right_arm_link6" />
+    <child
+      link="right_arm_link7" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="-1.52"
+      upper="1.52"
+      effort="4.8"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="right_hand_mount_link">
+    <inertial>
+      <origin
+        xyz="-0.000137285481351973 0.00216868960465699 -0.0123261435362314"
+        rpy="0 0 0" />
+      <mass
+        value="0.0339292006587698" />
+      <inertia
+        ixx="3.67566340470006E-06"
+        ixy="6.98007747872301E-21"
+        ixz="1.33884535566541E-13"
+        iyy="3.67566340470006E-06"
+        iyz="1.59557854504272E-13"
+        izz="6.78584013175393E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/right_hand_mount_link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/right_hand_mount_link.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_hand_mount_joint"
+    type="fixed">
+    <origin
+      xyz="0.088995 0 -0.0345"
+      rpy="0 1.5708 0" />
+    <parent
+      link="right_arm_link7" />
+    <child
+      link="right_hand_mount_link" />
+    <axis
+      xyz="0 0 0" />
+
+  <!-- 添加右手食指坐标系 -->
+  </joint>
+    <link name="right_index_finger_link">
+  </link>
+  <joint name="right_index_finger_joint" type="fixed">
+    <origin rpy="0 0 0" xyz="0.029 0.014 0.175"/>
+    <parent link="right_hand_mount_link"/>
+    <child link="right_index_finger_link"/>
+  </joint>
+
+
+  <link
+    name="head_link1">
+    <inertial>
+      <origin
+        xyz="9.78327417033853E-06 -0.00786196023871964 0.0553320327043303"
+        rpy="0 0 0" />
+      <mass
+        value="0.1652324488372" />
+      <inertia
+        ixx="8.19603981611029E-05"
+        ixy="-1.18900923947117E-08"
+        ixz="-9.90950092770718E-10"
+        iyy="7.09205234111186E-05"
+        iyz="6.77385855124596E-08"
+        izz="6.90819515665738E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/head_link1.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/head_link1.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="head_joint1"
+    type="revolute">
+    <origin
+      xyz="0 0 0.3515"
+      rpy="0 0 0" />
+    <parent
+      link="leg_link4" />
+    <child
+      link="head_link1" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-3.14"
+      upper="1.57"
+      effort="11.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="head_link2">
+    <inertial>
+      <origin
+        xyz="0.00415131163245885 0.101135878846099 -0.0309897850179466"
+        rpy="0 0 0" />
+      <mass
+        value="0.807611802696687" />
+      <inertia
+        ixx="0.00303349688184646"
+        ixy="-6.18939236269325E-05"
+        ixz="-3.9744174341498E-06"
+        iyy="0.00244956402987523"
+        iyz="6.27653852441531E-05"
+        izz="0.00252954452018053" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/head_link2.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/head_link2.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="head_joint2"
+    type="revolute">
+    <origin
+      xyz="0 -0.0355 0.068"
+      rpy="1.5708 0 0" />
+    <parent
+      link="head_link1" />
+    <child
+      link="head_link2" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-1.09"
+      upper="1.39"
+      effort="11.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="head_camera_mount_link">
+    <inertial>
+      <origin
+        xyz="-0.00210625826124859 -5.07995432175168E-05 0.0209250714168927"
+        rpy="0 0 0" />
+      <mass
+        value="0.284169107686348" />
+      <inertia
+        ixx="4.39318700118152E-05"
+        ixy="1.68519865761443E-07"
+        ixz="-6.02047877992278E-06"
+        iyy="0.000328198206275174"
+        iyz="-1.52268065601381E-07"
+        izz="0.000317339255714963" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/camera_link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/collision/camera_link.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="head_camera_mount_joint"
+    type="fixed">
+    <origin
+      xyz="0.060876 0.17209 -0.0355"
+      rpy="0.7854 1.5708 0" />
+    <parent
+      link="head_link2" />
+    <child
+      link="head_camera_mount_link" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+
+ <!-- 头部相机坐标系，厂家 -->
+  <link name="head_camera_frame" />
+  <joint name="head_camera_joint" type="fixed">
+    <origin xyz="-0.0224 0.0 0.03887" rpy="0 0 3.14"/>
+    <parent link="head_camera_mount_link" />
+    <child link="head_camera_frame" />
+  </joint>
+
+  <link
+    name="head_lidar_link">
+    <inertial>
+      <origin
+        xyz="-0.00110372822403942 2.72951321108727E-06 -0.0252439083233125"
+        rpy="0 0 0" />
+      <mass
+        value="0.367129746501435" />
+      <inertia
+        ixx="0.000104348361146277"
+        ixy="5.16479914275164E-09"
+        ixz="-8.23161527704297E-07"
+        iyy="0.000112903914060277"
+        iyz="-7.99923551038249E-10"
+        izz="0.000168152233654845" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/head_lidar_link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.898039215686275 0.917647058823529 0.929411764705882 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/head_lidar_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="head_lidar_joint"
+    type="fixed">
+    <origin
+      xyz="0.011522 0.16287 -0.03657"
+      rpy="-1.5708 0.037174 0" />
+    <parent
+      link="head_link2" />
+    <child
+      link="head_lidar_link" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="left_wheel_link">
+    <inertial>
+      <origin
+        xyz="-4.09174494166132E-08 1.50325123618501E-06 0.0228206271142674"
+        rpy="0 0 0" />
+      <mass
+        value="2.57862458793748" />
+      <inertia
+        ixx="0.00234510218000041"
+        ixy="1.04836784475756E-08"
+        ixz="1.8207218836542E-08"
+        iyy="0.00234520161254519"
+        iyz="6.00504162378067E-08"
+        izz="0.00389132989012242" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/left_wheel_link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/left_wheel_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_wheel_joint"
+    type="revolute">
+    <origin
+      xyz="0.074888 0.2524 0.05"
+      rpy="-1.5708 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="left_wheel_link" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="72.01"
+      velocity="1.01" />
+  </joint>
+  <link
+    name="right_wheel_link">
+    <inertial>
+      <origin
+        xyz="-2.68404261061422E-08 -1.52354184672026E-06 0.0228206034472361"
+        rpy="0 0 0" />
+      <mass
+        value="2.57869214804535" />
+      <inertia
+        ixx="0.00234515406156332"
+        ixy="-1.67552828380802E-07"
+        ixz="-3.34865972302841E-08"
+        iyy="0.00234536173923685"
+        iyz="-9.67973415390965E-08"
+        izz="0.00389157359512728" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/right_wheel_link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.647058823529412 0.619607843137255 0.588235294117647 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://miracle_description_v2/meshes/right_wheel_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_wheel_joint"
+    type="revolute">
+    <origin
+      xyz="0.074888 -0.2524 0.05"
+      rpy="1.5708 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="right_wheel_link" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="72.01"
+      velocity="1.01" />
+  </joint>
+</robot>

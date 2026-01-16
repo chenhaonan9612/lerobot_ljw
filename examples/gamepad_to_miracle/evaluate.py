@@ -39,7 +39,7 @@ from lerobot.robots.miracle_robot_ros2.miracle_robot_ros2 import MiracleRobotROS
 from lerobot.utils.control_utils import init_keyboard_listener
 from lerobot.utils.robot_utils import precise_sleep
 from lerobot.utils.utils import log_say, init_logging
-from lerobot.motors.piper import PIPER_SPECS
+from lerobot.motors.miracle import MIRACLE_SPECS
 
 # Default configuration
 NUM_EPISODES = 5
@@ -87,7 +87,11 @@ def main():
 
     # Get motor names for this arm
     motor_names = get_joint_names(args.arm)
-    motor_names_with_gripper = motor_names + ["gripper"]
+    motor_names_with_gripper = motor_names + [f"{args.arm}_gripper"]
+
+    # Build joint limits with arm prefix for gripper
+    joint_limits = dict(MIRACLE_SPECS["joint_limits"])
+    joint_limits[f"{args.arm}_gripper"] = MIRACLE_SPECS["gripper_limits"]["gripper"]
 
     # Build processor pipelines based on control mode
     if args.control_mode == "joint":
@@ -103,7 +107,7 @@ def main():
                 JointDeltaToAbsolute(
                     motor_names=motor_names_with_gripper,
                     max_delta=0.05,
-                    joint_limits=dict(PIPER_SPECS["joint_limits"], **PIPER_SPECS["gripper_limits"]),
+                    joint_limits=joint_limits,
                 ),
             ],
             to_transition=robot_action_observation_to_transition,

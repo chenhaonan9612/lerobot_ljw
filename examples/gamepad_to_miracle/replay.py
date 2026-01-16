@@ -21,6 +21,7 @@ from lerobot.robots.miracle_robot_ros2.miracle_robot_ros2 import MiracleRobotROS
 from lerobot.utils.constants import ACTION
 from lerobot.utils.robot_utils import precise_sleep
 from lerobot.utils.utils import log_say
+from lerobot.motors.miracle import MIRACLE_SPECS
 
 # Default configuration
 HF_REPO_ID = "<hf_username>/<dataset_repo_id>"
