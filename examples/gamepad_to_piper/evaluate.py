@@ -19,7 +19,7 @@ from lerobot.cameras.realsense.configuration_realsense import RealSenseCameraCon
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.datasets.pipeline_features import aggregate_pipeline_dataset_features, create_initial_features
 from lerobot.datasets.utils import combine_feature_dicts
-from lerobot.policies.act.modeling_act import ACTPolicy
+from lerobot.policies.pi05.modeling_pi05 import PI05Policy
 from lerobot.policies.factory import make_pre_post_processors
 from lerobot.processor import (
     RobotAction,
@@ -56,9 +56,10 @@ NUM_EPISODES = 5
 FPS = 30
 EPISODE_TIME_SEC = 60
 RESET_TIME_SEC = 5
-TASK_DESCRIPTION = "My task description"
-HF_MODEL_ID = "<hf_username>/<model_repo_id>"
-HF_DATASET_ID = "<hf_username>/<dataset_repo_id>"
+TASK_DESCRIPTION = "Pick a bottle of CocaCola."
+HF_MODEL_ID = "/home/lijiawei/VLA_PROJECTS/lerobotpiper/outputs/pi05_training_pick_bottle/checkpoints/020000/pretrained_model"#<hf_username>/<model_repo_id>"
+HF_DATASET_ID = "tianqirobotics/Pick_Water"
+DATA_DIR = "/home/lijiawei/VLA_PROJECTS/lerobotpiper/asset/data"
 CONTROL_MODE = "pose"
 
 
@@ -77,7 +78,7 @@ def main():
     robot = PiperFollower(robot_config)
 
     # Create policy
-    policy = ACTPolicy.from_pretrained(HF_MODEL_ID)
+    policy = PI05Policy.from_pretrained(HF_MODEL_ID)
 
     kinematics_solver = PiperKinematics(
         urdf_path="./asset/urdf/piper/piper.urdf",
@@ -147,6 +148,7 @@ def main():
     # Create the dataset
     dataset = LeRobotDataset.create(
         repo_id=HF_DATASET_ID,
+        root=DATA_DIR+HF_DATASET_ID,
         fps=FPS,
         features=combine_feature_dicts(
             aggregate_pipeline_dataset_features(

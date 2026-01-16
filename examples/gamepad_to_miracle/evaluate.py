@@ -90,7 +90,7 @@ def main():
     motor_names_with_gripper = motor_names + [f"{args.arm}_gripper"]
 
     # Build joint limits with arm prefix for gripper
-    joint_limits = dict(MIRACLE_SPECS["joint_limits"])
+    joint_limits = dict(MIRACLE_SPECS[f"{args.arm}_joint_limits"])
     joint_limits[f"{args.arm}_gripper"] = MIRACLE_SPECS["gripper_limits"]["gripper"]
 
     # Build processor pipelines based on control mode

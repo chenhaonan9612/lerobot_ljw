@@ -167,6 +167,14 @@ def make_pi05_pre_post_processors(
             features=config.output_features, norm_map=config.normalization_mapping, stats=dataset_stats
         ),
         RelativeToAbsoluteActionProcessorStep(),  # Convert delta to robot action
+         # 新增: 将 7 维扩展回 14 维
+        DimensionExpanderProcessorStep(
+          original_dim=14,
+          start_dim=7,
+          end_dim=None,
+          fill_value=-1.0,
+          targets=["action"],
+      ),
         DeviceProcessorStep(device="cpu"),
     ]
 

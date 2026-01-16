@@ -30,6 +30,7 @@ from .core import (
 )
 from .delta_action_processor import MapDeltaActionToRobotActionStep, MapTensorToDeltaActionDictStep
 from .device_processor import DeviceProcessorStep
+from .dimension_expander_processor import DimensionExpanderProcessorStep
 from .dimension_selector_processor import DimensionSelectorProcessorStep
 from .factory import (
     make_default_processors,
@@ -111,6 +112,7 @@ __all__ = [
     "batch_to_transition",
     "create_transition",
     "DeviceProcessorStep",
+    "DimensionExpanderProcessorStep",
     "DimensionSelectorProcessorStep",
     "DoneProcessorStep",
     "EnvAction",
