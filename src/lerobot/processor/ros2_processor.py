@@ -109,16 +109,29 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
         delta_roll = action.get("roll_delta", 0.0)
         delta_pitch = action.get("pitch_delta", 0.0)
         delta_yaw = action.get("yaw_delta", 0.0)
-
+        print(f"ref_xyz,{ref_xyz}")
+        print(f"ref_wxyz,{ref_wxyz}")
+        print(f"dealta_x,{delta_x}")
+        print(f"dealta_y,{delta_y}")
+        print(f"dealta_z,{delta_z}")
+        print(f"dealta_roll,{delta_roll}")
+        print(f"dealta_pitch,{delta_pitch}")
+        print(f"dealta_yaw,{delta_yaw}")
         # 方法1: 使用旋转矩阵
-        # new_xyz, new_wxyz = self._apply_delta_with_rotation(
-        #     ref_xyz, ref_wxyz, delta_x, delta_y, delta_z, delta_roll, delta_pitch, delta_yaw
-        # )
-
-        # 方法2: 使用齐次变换矩阵(当前使用)
-        new_xyz, new_wxyz = self._apply_delta_with_homogeneous_transform(
+        new_xyz, new_wxyz = self._apply_delta_with_rotation(
             ref_xyz, ref_wxyz, delta_x, delta_y, delta_z, delta_roll, delta_pitch, delta_yaw
         )
+
+        #测试
+        # new_xyz = ref_xyz + np.array([delta_x, delta_y, delta_z])
+        # new_wxyz = ref_wxyz
+
+        # 方法2: 使用齐次变换矩阵(当前使用)
+        # new_xyz, new_wxyz = self._apply_delta_with_homogeneous_transform(
+        #     ref_xyz, ref_wxyz, delta_x, delta_y, delta_z, delta_roll, delta_pitch, delta_yaw
+        # )
+        print(f"new_xyz,{new_xyz}")
+        print(f"new_wzyz,{new_wxyz}")
 
         # 用绝对末端执行器位姿更新动作（带 arm 前缀）
         action[f"{arm}_ee_pos.x"] = float(new_xyz[0])

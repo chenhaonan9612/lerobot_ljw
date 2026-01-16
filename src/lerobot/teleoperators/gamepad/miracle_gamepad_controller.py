@@ -238,10 +238,10 @@ class MiracleGamepadController(InputController):
 
         speed_factor = self.speed_factors[self.speed_factor_index]
 
-        left_x = self._get_axis_value('left_x')
-        left_y = self._get_axis_value('left_y')
-        right_x = self._get_axis_value('right_x')
-        right_y = self._get_axis_value('right_y')
+        left_x = self._apply_deadzone(self._get_axis_value('left_x'))
+        left_y = self._apply_deadzone(self._get_axis_value('left_y'))
+        right_x = self._apply_deadzone(self._get_axis_value('right_x'))
+        right_y = self._apply_deadzone(self._get_axis_value('right_y'))
         hat = self._get_hat_value('dpad')
 
         deltas = {
