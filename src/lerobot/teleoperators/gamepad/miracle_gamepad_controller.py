@@ -38,10 +38,10 @@ class MiracleGamepadController(InputController):
 
     def __init__(
         self,
-        translation_delta_step: float = 0.1,  #100mm
-        rotation_delta_step: float = 20,  # 3 degrees
+        translation_delta_step: float = 0.015,  #15mm
+        rotation_delta_step: float = 5,  # 5 degrees
         gripper_delta_step: float = 0.1,  # 10% step (deprecated, use hand_state)
-        deadzone: float = 0.15,
+        deadzone: float = 0.8,
     ):
         if pygame is None:
             raise ImportError("pygame is required. Install it with: pip install pygame")
@@ -150,7 +150,7 @@ class MiracleGamepadController(InputController):
     def _on_key_press(self, key):
         """Handle keyboard press for hand control."""
         try:
-            if hasattr(key, 'char') and key.char in '123456':
+            if hasattr(key, 'char') and key.char in '01234567':
                 with self._hand_state_lock:
                     self._current_hand_state = int(key.char)
                 logging.info(f"Hand state set to: {self._current_hand_state}")
@@ -261,30 +261,32 @@ class MiracleGamepadController(InputController):
         return deltas
 
     def get_gripper_delta(self) -> float:
-        """Get gripper delta. (Deprecated: use get_hand_state instead)"""
+        """Get gripper delta. (Deprecated: use get_hand_state instead)
+
+        Triggers now control hand_state:
+        - left_trigger pressed: set hand_state to 0
+        - right_trigger pressed: set hand_state to 2 (bottle grasp)
+        """
         if not self.running or self.joystick is None:
             return 0.0
-
-        speed_factor = self.speed_factors[self.speed_factor_index]
 
         left_trigger = self._get_axis_value('left_trigger')
         right_trigger = self._get_axis_value('right_trigger')
 
-        if not self.gripper_initialized:
-            self.gripper_initialized = True
-            return 0.0
+        # Trigger threshold for considering the trigger as pressed
+        trigger_threshold = 0.5
 
-        delta = 0.0
+        if right_trigger > trigger_threshold:
+            with self._hand_state_lock:
+                self._current_hand_state = 2
+            logging.info("Hand state set to: 2 (bottle grasp)")
 
-        if left_trigger > 0:
-            delta = -left_trigger * self.gripper_delta_step * speed_factor
-            self.gripper_state += delta
+        if left_trigger > trigger_threshold:
+            with self._hand_state_lock:
+                self._current_hand_state = 0
+            logging.info("Hand state set to: 0 (no change)")
 
-        if right_trigger > 0:
-            delta = right_trigger * self.gripper_delta_step * speed_factor
-            self.gripper_state += delta
-
-        return delta
+        return 0.0
 
     def get_hand_state(self) -> int:
         """Get current hand state (1-6) and reset to 0 after reading.
