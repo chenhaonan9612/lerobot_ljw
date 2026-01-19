@@ -68,6 +68,8 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
     use_latched_reference: bool = False
     reference_ee_pose: tuple[np.ndarray, np.ndarray] | None = field(default=None, init=False, repr=False)
     _initialized: bool = field(default=False, init=False, repr=False)
+    _is_moving: bool = field(default=False, init=False, repr=False)
+    index: int = field(default=0, init=False, repr=False)
 
     def __call__(self, transition: EnvTransition) -> EnvTransition:
         self._current_transition = transition.copy()
@@ -92,6 +94,7 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
             observation.get(f"{arm}_ee_quat.y", 0.0),
             observation.get(f"{arm}_ee_quat.z", 0.0),
         ])
+        print(f"**current_wxyz**:{current_wxyz}")
 
         # 确定参考位姿
         if self.use_latched_reference:
@@ -109,29 +112,70 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
         delta_roll = action.get("roll_delta", 0.0)
         delta_pitch = action.get("pitch_delta", 0.0)
         delta_yaw = action.get("yaw_delta", 0.0)
-        print(f"ref_xyz,{ref_xyz}")
-        print(f"ref_wxyz,{ref_wxyz}")
-        print(f"dealta_x,{delta_x}")
-        print(f"dealta_y,{delta_y}")
-        print(f"dealta_z,{delta_z}")
-        print(f"dealta_roll,{delta_roll}")
-        print(f"dealta_pitch,{delta_pitch}")
-        print(f"dealta_yaw,{delta_yaw}")
-        # 方法1: 使用旋转矩阵
+
+        # 检查是否有任何非零 delta
+        has_nonzero_delta = any([
+            abs(delta_x) > 1e-6, abs(delta_y) > 1e-6, abs(delta_z) > 1e-6,
+            abs(delta_roll) > 1e-6, abs(delta_pitch) > 1e-6, abs(delta_yaw) > 1e-6
+        ])
+        if self.index ==0:
+            print("**************************")
+            print(current_wxyz)
+            print("**************************")
+            self.new_wxyz1 = current_wxyz.copy()
+            self.new_xyz11 = current_xyz.copy()
+            print(f"self.new_wxyz1{self.new_wxyz1}")
+        self.index += 1
+        # 状态机：管理参考位姿的锁定和释放
+        if has_nonzero_delta:
+            
+            if not self._is_moving:
+                
+                # 从静止到运动：锁定当前位姿作为参考
+                self._is_moving = True
+                self.reference_ee_pose = (current_xyz.copy(), current_wxyz.copy())
+                ref_xyz, ref_wxyz = self.reference_ee_pose
+            else:
+                # 持续运动：使用已锁定的参考位姿
+                if self.reference_ee_pose is not None:
+                    ref_xyz, ref_wxyz = self.reference_ee_pose
+                else:
+                    ref_xyz, ref_wxyz = current_xyz, current_wxyz
+        else:
+            # 所有 delta 为零：释放锁定
+            self._is_moving = False
+            ref_xyz, ref_wxyz = current_xyz, current_wxyz
+
+        # 应用增量变换
         new_xyz, new_wxyz = self._apply_delta_with_rotation(
             ref_xyz, ref_wxyz, delta_x, delta_y, delta_z, delta_roll, delta_pitch, delta_yaw
         )
 
-        #测试
-        # new_xyz = ref_xyz + np.array([delta_x, delta_y, delta_z])
-        # new_wxyz = ref_wxyz
+        # 测试
+        new_xyz = ref_xyz + np.array([delta_x, delta_y, delta_z])# self.new_xyz11# 
+        # new_wxyz = ref_wxyz  #self.new_wxyz1
 
+        #应用齐次变换矩阵
         # 方法2: 使用齐次变换矩阵(当前使用)
         # new_xyz, new_wxyz = self._apply_delta_with_homogeneous_transform(
         #     ref_xyz, ref_wxyz, delta_x, delta_y, delta_z, delta_roll, delta_pitch, delta_yaw
         # )
-        print(f"new_xyz,{new_xyz}")
-        print(f"new_wzyz,{new_wxyz}")
+
+        # 运动期间更新参考位姿，使增量累积
+        if self._is_moving:
+            self.reference_ee_pose = (new_xyz.copy(), new_wxyz.copy())
+        print("-----------------------")
+        print(f"delta_roll:{delta_roll}, delta_pitch:{delta_pitch}, delta_yaw:{delta_yaw}")
+        print(f"new_xyz: {new_xyz}")
+        print(f"ref_xyz: {ref_xyz}")
+        print(f"initial_wxyz:{self.new_wxyz1}")
+        print(f"action wxyz:{new_wxyz}")
+        print("-----------------------")
+        # 写入调试日志文件
+        with open("./new_xyz_debug.log", "a") as f:
+            # import datetime
+            # timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+            f.write(",".join(map(str, new_xyz)) + "\n")
 
         # 用绝对末端执行器位姿更新动作（带 arm 前缀）
         action[f"{arm}_ee_pos.x"] = float(new_xyz[0])
@@ -181,6 +225,7 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
         """重置内部状态"""
         self.reference_ee_pose = None
         self._initialized = False
+        self._is_moving = False
 
     def _apply_delta_with_rotation(
         self,
@@ -204,7 +249,7 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
         delta_xyz_local = np.array([delta_x, delta_y, delta_z])
         delta_xyz_world = ref_rot.apply(delta_xyz_local)
         new_xyz = ref_xyz + delta_xyz_world
-        return new_xyz, new_wxyz
+        return new_xyz, new_wxyz 
 
     def _apply_delta_with_homogeneous_transform(
         self,
