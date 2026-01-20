@@ -65,3 +65,18 @@ python -m lerobot.async_inference.policy_server \
  --host=0.0.0.0 \
  --port=8013 \
  --fps=30
+
+#robot client
+
+python -m lerobot.async_inference.robot_client \
+ --robot.type=piper_follower \
+ --robot.cameras="{ front: {type: opencv, index_or_path: /dev/video9, width: 640, height: 480, fps: 30},wrist: {type: intelrealsense, serial_number_or_name: 418222063022, width: 640, height: 480, fps: 30}}" \
+ --task="Pick a bottle of CocaCola." \
+ --server_address=111.2.199.31:2313 \
+ --policy_type=pi05 \
+ --pretrained_name_or_path=/home/lijiawei/VLA_PROJECTS/lerobotpiper/outputs/pi05_training_pick_bottle/checkpoints/020000/pretrained_model \
+ --policy_device=cuda \
+ --actions_per_chunk=50 \
+ --chunk_size_threshold=0.5 \
+ --aggregate_fn_name=weighted_average \
+ --debug_visualize_queue_size=True

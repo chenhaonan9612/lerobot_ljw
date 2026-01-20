@@ -225,12 +225,19 @@ class ROS2ServiceManager:
         Returns:
             True if command was successful
         """
+        logger.info(f"[send_hand_command] grasp_type={grasp_type}")
         if grasp_type < 1 or grasp_type > 6:
+            logger.warning(f"[send_hand_command] Invalid grasp_type: {grasp_type}")
             return False
 
+        logger.info(f"[send_hand_command] Sending hand_cmd to bridge...")
         response = self._send_and_wait({"type": "hand_cmd", "grasp_type": grasp_type}, timeout=2.0)
+        logger.info(f"[send_hand_command] Response: {response}")
 
         if response and response.get("type") == "hand_response":
-            return response.get("success", False)
+            success = response.get("success", False)
+            logger.info(f"[send_hand_command] Success: {success}")
+            return success
 
+        logger.warning(f"[send_hand_command] No valid response")
         return False

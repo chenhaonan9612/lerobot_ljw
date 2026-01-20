@@ -51,7 +51,7 @@ from lerobot.datasets.utils import combine_feature_dicts
 from lerobot.datasets.video_utils import VideoEncodingManager
 from lerobot.motors.miracle import MIRACLE_SPECS, MIRACLE_ZERO_POSE
 
-FPS = 30
+FPS = 10
 RESET_TIME_SEC = 0.1
 
 
@@ -102,7 +102,7 @@ def main():
     motor_names_with_gripper = motor_names + [f"{args.arm}_gripper"]
 
     # Build joint limits with arm prefix for gripper
-    joint_limits = dict(MIRACLE_SPECS["joint_limits"])
+    joint_limits = dict(MIRACLE_SPECS[f"{args.arm}_joint_limits"])
     joint_limits[f"{args.arm}_gripper"] = MIRACLE_SPECS["gripper_limits"]["gripper"]
 
     # Build processor pipelines based on control mode
@@ -147,8 +147,8 @@ def main():
         ](
             steps=[
                 DeltaBoundsAndSafety(
-                    max_translation_delta=0.08,
-                    max_rotation_delta=20,
+                    max_translation_delta=0.015,
+                    max_rotation_delta=5,
                     max_gripper_delta=0.25,
                 ),
                 EEDeltaToAbsoluteWithArmPrefix(
