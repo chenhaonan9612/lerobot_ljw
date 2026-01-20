@@ -139,12 +139,14 @@ class ROS2ServiceBridgeNode(Node):
 
     def send_hand_command(self, grasp_type: int) -> dict:
         """Send hand grasp command via ROS2 MotionJoints service."""
+        self.get_logger().info(f"[send_hand_command] grasp_type={grasp_type}")
         if grasp_type not in GRASP_TYPE_NAMES:
-            self.get_logger().warning(f"Invalid grasp_type: {grasp_type}")
+            self.get_logger().warning(f"[send_hand_command] Invalid grasp_type: {grasp_type}, not in GRASP_TYPE_NAMES={list(GRASP_TYPE_NAMES.keys())}")
             return {"success": False}
 
+        self.get_logger().info(f"[send_hand_command] Waiting for hand service...")
         if not self.hand_client.wait_for_service(timeout_sec=2.0):
-            self.get_logger().warning("Hand service not available")
+            self.get_logger().warning("[send_hand_command] Hand service not available")
             return {"success": False}
 
         # Build request for hand control
@@ -152,21 +154,26 @@ class ROS2ServiceBridgeNode(Node):
             "hardware_type": "right_hand" if self.arm_namespace == "right_arm" else "left_hand",
             "grasp_type": GRASP_TYPE_NAMES[grasp_type],
         }
+        self.get_logger().info(f"[send_hand_command] Sending request: {json_data}")
 
         request = MotionJoints.Request()
         request.json_request = json.dumps(json_data)
 
         future = self.hand_client.call_async(request)
+        self.get_logger().info(f"[send_hand_command] Waiting for response...")
         rclpy.spin_until_future_complete(self, future, timeout_sec=2.0)
 
         if future.result():
             try:
                 response = json.loads(future.result().json_response)
+                self.get_logger().info(f"[send_hand_command] Response: {response}")
                 success = response.get("code") == 0
                 self.get_logger().info(f"Hand command {GRASP_TYPE_NAMES[grasp_type]}: {'success' if success else 'failed'}")
                 return {"success": success}
             except json.JSONDecodeError as e:
-                self.get_logger().error(f"JSON decode error: {e}")
+                self.get_logger().error(f"[send_hand_command] JSON decode error: {e}")
+        else:
+            self.get_logger().warning(f"[send_hand_command] No result from future")
 
         return {"success": False}
 

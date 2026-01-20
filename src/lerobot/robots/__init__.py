@@ -17,3 +17,13 @@
 from .config import RobotConfig
 from .robot import Robot
 from .utils import make_robot_from_config
+
+# Import all robot modules to register their configs with draccus
+from . import (
+    bi_so100_follower,
+    koch_follower,
+    omx_follower,
+    piper_follower,
+    so100_follower,
+    so101_follower,
+)
