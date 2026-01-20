@@ -21,7 +21,7 @@ python examples/gamepad_to_miracle/record.py --arm right_arm --control-mode pose
 
 # 训练 pi05
 
-CUDA_VISIBLE_DEVICES=0,1,2,3 \
+CUDA_VISIBLE_DEVICES=4,5,6,7 \
 accelerate launch \
  --multi_gpu \
  --num_processes=4 \
@@ -29,8 +29,8 @@ accelerate launch \
  --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled \
  --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \
  --policy.type=pi05 \
- --output_dir=./outputs/pi05_training_pick_bottle \
- --job_name=pi05_training_pick_bottle \
+ --output_dir=./outputs/pi05_piper \
+ --job_name=pi05_piper_pick_water \
  --policy.repo_id=lerobot/pi05_base \
  --policy.train_expert_only=true \
  --policy.freeze_vision_encoder=true \
@@ -38,11 +38,13 @@ accelerate launch \
  --policy.compile_model=false \
  --policy.gradient_checkpointing=true \
  --wandb.enable=true \
+ --wandb.project=lerobot \
  --policy.dtype=bfloat16 \
- --steps=20000 \
+ --steps=25000 \
  --policy.device=cuda \
  --batch_size=8 \
- --save_freq=4000
+ --save_freq=4000 \
+ --use_pretrained_processor=False
 
 # 计算经过 DataProcessPipeline 后的数据的 norm_stats
 
@@ -56,3 +58,10 @@ python src/lerobot/scripts/compute_norm_stats_without_image.py\
  --policy.dtype=bfloat16 \
  --policy.device=cuda \
  --batch_size=32
+
+#policy server
+
+python -m lerobot.async_inference.policy_server \
+ --host=0.0.0.0 \
+ --port=8013 \
+ --fps=30

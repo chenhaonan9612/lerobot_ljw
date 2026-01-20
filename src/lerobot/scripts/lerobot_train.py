@@ -266,9 +266,13 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
             },
         }
 
+    processor_pretrained_path = None
+    if cfg.policy.pretrained_path is not None and cfg.use_pretrained_processor:
+        processor_pretrained_path = cfg.policy.pretrained_path
+
     preprocessor, postprocessor = make_pre_post_processors(
         policy_cfg=cfg.policy,
-        pretrained_path=cfg.policy.pretrained_path,
+        pretrained_path=processor_pretrained_path,
         **processor_kwargs,
         **postprocessor_kwargs,
     )

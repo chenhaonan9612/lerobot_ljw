@@ -75,6 +75,8 @@ class TrainPipelineConfig(HubMixin):
 
     # Rename map for the observation to override the image and state keys
     rename_map: dict[str, str] = field(default_factory=dict)
+    # If True and policy.pretrained_path is set, load processors from that path instead of rebuilding them.
+    use_pretrained_processor: bool = True
     checkpoint_path: Path | None = field(init=False, default=None)
 
     def validate(self) -> None:

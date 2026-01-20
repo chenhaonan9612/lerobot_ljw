@@ -97,8 +97,8 @@ class AbsoluteToRelativeActionProcessorStep(ProcessorStep):
             # Expand state to match action's time dimension: (B, D) -> (B, T, D)
             # First add time dimension: (B, D) -> (B, 1, D)
             # Then repeat along time dimension to match action's first dim
-            T = action.shape[0]  # Get time horizon from action
-            current_state_expanded = current_state.unsqueeze(0).repeat(T, 1)
+            T = action.shape[1]  # Get time horizon from action
+            current_state_expanded = current_state.unsqueeze(1).repeat(1, T, 1)
         elif action.ndim == 2 and current_state.ndim == 2:
             current_state_expanded = current_state
         else:
@@ -162,8 +162,8 @@ class RelativeToAbsoluteActionProcessorStep(ProcessorStep):
         # Handle different tensor dimensions
         if action.ndim - current_state.ndim == 1:
             # Expand state to match action's time dimension: (B, D) -> (B, T, D)
-            T = action.shape[0]  # Get time horizon from action
-            current_state_expanded = current_state.unsqueeze(0).repeat(T, 1)
+            T = action.shape[1]  # Get time horizon from action
+            current_state_expanded = current_state.unsqueeze(1).repeat(1, T, 1)
         elif action.ndim == 2 and current_state.ndim == 2:
             current_state_expanded = current_state
         else:
