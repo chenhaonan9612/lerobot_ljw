@@ -70,6 +70,8 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
     _initialized: bool = field(default=False, init=False, repr=False)
     _is_moving: bool = field(default=False, init=False, repr=False)
     index: int = field(default=0, init=False, repr=False)
+    # 记录运动前的最后一次静止位姿，用于 delta=0 时复用
+    _last_stationary_pose: tuple[np.ndarray, np.ndarray] | None = field(default=None, init=False, repr=False)
 
     def __call__(self, transition: EnvTransition) -> EnvTransition:
         self._current_transition = transition.copy()
@@ -94,7 +96,7 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
             observation.get(f"{arm}_ee_quat.y", 0.0),
             observation.get(f"{arm}_ee_quat.z", 0.0),
         ])
-        print(f"**current_wxyz**:{current_wxyz}")
+        # print(f"**current_wxyz**:{current_wxyz}")
 
         # 确定参考位姿
         if self.use_latched_reference:
@@ -128,9 +130,10 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
         self.index += 1
         # 状态机：管理参考位姿的锁定和释放
         if has_nonzero_delta:
-            
+            # 有非零 delta：清除静止位姿缓存，进入运动状态
+            self._last_stationary_pose = None
+
             if not self._is_moving:
-                
                 # 从静止到运动：锁定当前位姿作为参考
                 self._is_moving = True
                 self.reference_ee_pose = (current_xyz.copy(), current_wxyz.copy())
@@ -142,9 +145,12 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
                 else:
                     ref_xyz, ref_wxyz = current_xyz, current_wxyz
         else:
-            # 所有 delta 为零：释放锁定
+            # 所有 delta 为零：释放运动锁定
             self._is_moving = False
-            ref_xyz, ref_wxyz = current_xyz, current_wxyz
+            # 首次 delta=0 时记录当前位姿，后续复用
+            if self._last_stationary_pose is None:
+                self._last_stationary_pose = (current_xyz.copy(), current_wxyz.copy())
+            ref_xyz, ref_wxyz = self._last_stationary_pose
 
         # 应用增量变换
         new_xyz, new_wxyz = self._apply_delta_with_rotation(
@@ -164,13 +170,13 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
         # 运动期间更新参考位姿，使增量累积
         if self._is_moving:
             self.reference_ee_pose = (new_xyz.copy(), new_wxyz.copy())
-        print("-----------------------")
-        print(f"delta_roll:{delta_roll}, delta_pitch:{delta_pitch}, delta_yaw:{delta_yaw}")
-        print(f"new_xyz: {new_xyz}")
-        print(f"ref_xyz: {ref_xyz}")
-        print(f"initial_wxyz:{self.new_wxyz1}")
-        print(f"action wxyz:{new_wxyz}")
-        print("-----------------------")
+        # print("-----------------------")
+        # print(f"delta_roll:{delta_roll}, delta_pitch:{delta_pitch}, delta_yaw:{delta_yaw}")
+        # print(f"new_xyz: {new_xyz}")
+        # print(f"ref_xyz: {ref_xyz}")
+        # print(f"initial_wxyz:{self.new_wxyz1}")
+        # print(f"action wxyz:{new_wxyz}")
+        # print("-----------------------")
         # 写入调试日志文件
         with open("./new_xyz_debug.log", "a") as f:
             # import datetime
@@ -226,6 +232,7 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
         self.reference_ee_pose = None
         self._initialized = False
         self._is_moving = False
+        self._last_stationary_pose = None
 
     def _apply_delta_with_rotation(
         self,
