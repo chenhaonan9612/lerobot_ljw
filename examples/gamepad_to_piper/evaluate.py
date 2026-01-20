@@ -58,8 +58,8 @@ EPISODE_TIME_SEC = 60
 RESET_TIME_SEC = 5
 TASK_DESCRIPTION = "Pick a bottle of CocaCola."
 HF_MODEL_ID = "/home/lijiawei/VLA_PROJECTS/lerobotpiper/outputs/pi05_training_pick_bottle/checkpoints/020000/pretrained_model"#<hf_username>/<model_repo_id>"
-HF_DATASET_ID = "tianqirobotics/Pick_Water"
-DATA_DIR = "/home/lijiawei/VLA_PROJECTS/lerobotpiper/asset/data"
+HF_DATASET_ID = "tianqirobotic/Pick_Water_V1_Labled_evaluate"
+DATA_DIR="/home/lijiawei/VLA_DATA/"
 CONTROL_MODE = "pose"
 
 
