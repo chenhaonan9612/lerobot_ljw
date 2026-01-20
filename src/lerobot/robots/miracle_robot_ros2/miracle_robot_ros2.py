@@ -64,7 +64,6 @@ class MiracleRobotROS2(Robot):
                 motors=motors,
                 arm_namespace=arm,
                 ros2_setup_path=config.ros2_setup_path,
-                json_service=config.json_service,
             )
 
         # Create cameras if configured
@@ -72,6 +71,9 @@ class MiracleRobotROS2(Robot):
 
         # Store last control_joint from ROS2 for dataset recording
         self._last_control_joint: np.ndarray | None = None
+
+        # Store last sent action for change detection (skip sending if unchanged)
+        self._last_sent_action: dict[str, np.ndarray] = {}
 
     @property
     def _motors_ft(self) -> dict[str, type]:
@@ -144,6 +146,7 @@ class MiracleRobotROS2(Robot):
             cam.connect()
 
         # Go to zero
+        logger.info(f"{self} calling go_to_zero()...")
         self.go_to_zero()
         logger.info(f"{self} connected via ROS2 Service.")
 
@@ -172,6 +175,13 @@ class MiracleRobotROS2(Robot):
 
     def reset(self) -> None:
         self._last_control_joint = None
+        self._last_sent_action.clear()
+
+    def _action_changed(self, arm: str, ee_pose: np.ndarray, threshold: float = 1e-6) -> bool:
+        """Check if action (ee_pose) has changed from last sent action."""
+        if arm not in self._last_sent_action:
+            return True
+        return bool(np.any(np.abs(ee_pose - self._last_sent_action[arm]) > threshold))
 
     def get_observation(self) -> dict[str, Any]:
         """Get current observation from robot via ROS2 Service."""
@@ -242,10 +252,25 @@ class MiracleRobotROS2(Robot):
                     action[f"{arm}_ee_quat.x"], action[f"{arm}_ee_quat.y"], action[f"{arm}_ee_quat.z"], action[f"{arm}_ee_quat.w"],
                 ], dtype=np.float32)
 
-                # Send pose and get control_joint back
-                response = self.buses[arm].pose_write(ee_pose)
-                control_joint = response["control_joint"]
+                # Only send pose if action has changed from last sent
+                if self._action_changed(arm, ee_pose):
+                    response = self.buses[arm].pose_write(ee_pose)
+                    control_joint = response["control_joint"]
+                    self._last_sent_action[arm] = ee_pose.copy()
+                else:
+                    # Action unchanged, use last control_joint or get from state
+                    if self._last_control_joint is not None:
+                        control_joint = self._last_control_joint
+                    else:
+                        state = self.buses[arm].get_state()
+                        control_joint = state["control_joint"]
+
                 self._last_control_joint = control_joint
+
+                # Add control_joint to result for dataset recording
+                joint_names = get_joint_names(arm)
+                for i, name in enumerate(joint_names):
+                    result[f"{name}.pos"] = float(control_joint[i])
 
                 # Build result with pose (using arm prefix)
                 result[f"{arm}_ee_pos.x"] = float(ee_pose[0])
@@ -256,16 +281,11 @@ class MiracleRobotROS2(Robot):
                 result[f"{arm}_ee_quat.z"] = float(ee_pose[5])
                 result[f"{arm}_ee_quat.w"] = float(ee_pose[6])
 
-                # Add control_joint to result for dataset recording
-                joint_names = get_joint_names(arm)
-                for i, name in enumerate(joint_names):
-                    result[f"{name}.pos"] = float(control_joint[i])
-
             # Handle hand_state command
             hand_state_key = f"{arm}_hand_state"
             if hand_state_key in action:
                 hand_state = int(action[hand_state_key])
-                logging.info(f"[send_action] hand_state_key={hand_state_key}, hand_state={hand_state}")
+                # logging.info(f"[send_action] hand_state_key={hand_state_key}, hand_state={hand_state}")
                 if 1 <= hand_state <= 7:
                     logging.info(f"[send_action] Calling send_hand_command({hand_state})...")
                     try:
@@ -296,8 +316,9 @@ class MiracleRobotROS2(Robot):
         # MIRACLE_ZERO_POSE: [x, y, z, qx, qy, qz, qw]
 
         for arm in self.arms:
-            temp= MIRACLE_ZERO_POSE_RIGHT_4Q if arm == "right_arm" else MIRACLE_ZERO_POSE_LEFT_4Q
+            temp = MIRACLE_ZERO_POSE_RIGHT_4Q if arm == "right_arm" else MIRACLE_ZERO_POSE_LEFT_4Q
             zero_pose = np.array(temp[:7], dtype=np.float32)
+            logger.info(f"{self} go_to_zero: arm={arm}, zero_pose={zero_pose}")
             self.buses[arm].pose_write(zero_pose)
 
         logger.info(f"{self} moved to zero position.")

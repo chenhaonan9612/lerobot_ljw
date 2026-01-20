@@ -28,7 +28,7 @@ import numpy as np
 
 from lerobot.motors import Motor, MotorsBus
 
-from .ros2_service_manager import ROS2ServiceManager
+from .ros2_topic_manager import ROS2TopicManager
 from .tables import MIRACLE_SPECS, ROS2_SERVICE_TIMEOUT
 
 logger = logging.getLogger(__name__)
@@ -60,7 +60,6 @@ class MiracleMotorsBus(MotorsBus):
         motors: dict[str, Motor],
         arm_namespace: str = "right_arm",
         ros2_setup_path: str = "/opt/ros/jazzy/setup.bash",
-        json_service: str = "/internal/json_command_service",
         **kwargs,
     ):
         """
@@ -71,15 +70,13 @@ class MiracleMotorsBus(MotorsBus):
             motors: Dictionary mapping motor names to Motor objects
             arm_namespace: ROS2 namespace for the arm
             ros2_setup_path: Path to ROS2 setup script
-            json_service: ROS2 JSONService URL
         """
         super().__init__(port=port, motors=motors, **kwargs)
 
         self.arm_namespace = arm_namespace
-        self.ros2_manager = ROS2ServiceManager(
+        self.ros2_manager = ROS2TopicManager(
             arm_namespace=arm_namespace,
             ros2_setup_path=ros2_setup_path,
-            json_service=json_service,
         )
 
         self._is_connected = False
