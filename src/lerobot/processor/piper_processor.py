@@ -20,14 +20,15 @@ Piper 机械臂专用数据处理器
 提供增量控制数据的转换 pipeline。
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
 import numpy as np
 from scipy.spatial.transform import Rotation as R
 
 from lerobot.configs.types import FeatureType, PipelineFeatureType, PolicyFeature
-from lerobot.model.piper_kinematics import PiperKinematics
 from lerobot.processor.core import RobotAction, RobotObservation
 from lerobot.processor.pipeline import (
     ObservationProcessorStep,
@@ -40,6 +41,10 @@ from lerobot.processor.core import EnvTransition, TransitionKey
 from lerobot.motors.piper import MOTOR_NAMES
 from lerobot.motors.piper.tables import PIPER_ZERO_POSE
 from lerobot.motors.miracle.tables import MIRACLE_ZERO_POSE
+
+# Lazy import for PiperKinematics (requires jax)
+if TYPE_CHECKING:
+    from lerobot.model.piper_kinematics import PiperKinematics
 
 
 @dataclass

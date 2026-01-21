@@ -22,15 +22,9 @@ from .converters import (
 )
 from .core import RobotAction, RobotObservation
 from .pipeline import IdentityProcessorStep, RobotProcessorPipeline
-from .piper_processor import (
-    DeltaBoundsAndSafety,
-    EEDeltaToAbsolute,
-    ForwardKinematicsJointsToEE,
-    InverseKinematicsEEToJoints,
-    JointDeltaToAbsolute,
-    PoseDeltaToJoints,
-)
-from lerobot.model.piper_kinematics import PiperKinematics
+
+# Lazy imports for Piper-specific modules (require jax)
+# These are only imported when make_piper_processors() is called
 
 def make_default_teleop_action_processor() -> RobotProcessorPipeline[
     tuple[RobotAction, RobotObservation], RobotAction
@@ -72,7 +66,7 @@ def make_default_processors():
 def make_piper_processors(
     control_mode: str,
     robot=None,
-    kinematics: PiperKinematics | None = None,
+    kinematics=None,
     motor_names: list[str] | None = None,
     joint_limits: dict[str, tuple[float, float]] | None = None,
     add_ee_pose: bool = True,
@@ -81,7 +75,7 @@ def make_piper_processors(
 ):
     """
     创建 Piper 专用的处理器 pipeline
-    
+
     Args:
         control_mode: 控制模式 ("joint" 或 "pose")
         robot: PiperFollower 机器人实例（用于获取观测）
@@ -91,13 +85,22 @@ def make_piper_processors(
         add_ee_pose: 是否添加末端执行器位姿到观测
         apply_deadzone: 是否应用死区过滤
         deadzone: 死区阈值
-        
+
     Returns:
         (action_processor, observation_processor) 元组
     """
+    # Lazy import Piper-specific modules (require jax)
+    from .piper_processor import (
+        DeltaBoundsAndSafety,
+        ForwardKinematicsJointsToEE,
+        JointDeltaToAbsolute,
+        PoseDeltaToJoints,
+    )
+    from lerobot.model.piper_kinematics import PiperKinematics
+
     if motor_names is None:
         motor_names = [f"joint_{i}" for i in range(1, 7)] + ["gripper"]
-    
+
     if joint_limits is None:
         joint_limits = {}
     
