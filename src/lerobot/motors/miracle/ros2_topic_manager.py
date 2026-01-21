@@ -217,30 +217,22 @@ class ROS2TopicManager:
         return self.process is not None and self.process.poll() is None
 
     def send_hand_command(self, grasp_type: int) -> bool:
-        """Send hand grasp command via ROS2 Topic.
+        """Send hand grasp command via ROS2 Topic (fire and forget).
 
         Args:
             grasp_type: Grasp type (1-6), see HandGraspType enum
 
         Returns:
-            True if command was successful
+            True if command was sent successfully
         """
-        logger.info(f"[send_hand_command] grasp_type={grasp_type}")
         if grasp_type < 1 or grasp_type > 6:
             logger.warning(f"[send_hand_command] Invalid grasp_type: {grasp_type}")
             return False
 
-        logger.info(f"[send_hand_command] Sending hand_cmd to bridge...")
-        response = self._send_and_wait({"type": "hand_cmd", "grasp_type": grasp_type}, timeout=2.0)
-        logger.info(f"[send_hand_command] Response: {response}")
-
-        if response and response.get("type") == "hand_response":
-            success = response.get("success", False)
-            logger.info(f"[send_hand_command] Success: {success}")
-            return success
-
-        logger.warning(f"[send_hand_command] No valid response")
-        return False
+        # Fire and forget - don't wait for response
+        logger.info(f"[send_hand_command] Sending hand_cmd grasp_type={grasp_type}")
+        self._send_raw({"type": "hand_cmd", "grasp_type": grasp_type})
+        return True
 
     def send_joint_command(self, joint_positions: np.ndarray | list) -> bool:
         """Send joint command via ROS2 Topic.
