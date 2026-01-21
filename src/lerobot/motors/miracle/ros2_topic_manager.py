@@ -241,3 +241,31 @@ class ROS2TopicManager:
 
         logger.warning(f"[send_hand_command] No valid response")
         return False
+
+    def send_joint_command(self, joint_positions: np.ndarray | list) -> bool:
+        """Send joint command via ROS2 Topic.
+
+        Args:
+            joint_positions: 7 joint angles in radians
+
+        Returns:
+            True if command was successful
+        """
+        if isinstance(joint_positions, np.ndarray):
+            joint_positions = joint_positions.tolist()
+
+        if len(joint_positions) != 7:
+            logger.warning(f"[send_joint_command] Expected 7 joint values, got {len(joint_positions)}")
+            return False
+
+        logger.info(f"[send_joint_command] Sending joint_cmd to bridge...")
+        response = self._send_and_wait({"type": "joint_cmd", "joint_positions": joint_positions}, timeout=2.0)
+        logger.info(f"[send_joint_command] Response: {response}")
+
+        if response and response.get("type") == "joint_response":
+            success = response.get("success", False)
+            logger.info(f"[send_joint_command] Success: {success}")
+            return success
+
+        logger.warning(f"[send_joint_command] No valid response")
+        return False

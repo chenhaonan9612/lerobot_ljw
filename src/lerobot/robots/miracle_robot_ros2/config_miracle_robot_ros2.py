@@ -21,7 +21,7 @@ class MiracleRobotROS2Config(RobotConfig):
     # Use both arms (dual arm mode)
     use_both_arms: bool = False
 
-    # Control mode: only "pose" is supported for now
+    # Control mode: "pose" (EE pose control) or "joint" (joint angle control)
     control_mode: str = "pose"
 
     # Camera configurations
