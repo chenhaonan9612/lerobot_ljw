@@ -59,14 +59,14 @@ python src/lerobot/scripts/compute_norm_stats_without_image.py\
  --policy.device=cuda \
  --batch_size=32
 
-#policy server
+# policy server
 
 python -m lerobot.async_inference.policy_server \
  --host=0.0.0.0 \
  --port=8013 \
  --fps=30
 
-#robot client
+# robot client
 
 python -m lerobot.async_inference.robot_client \
  --robot.type=piper_follower \

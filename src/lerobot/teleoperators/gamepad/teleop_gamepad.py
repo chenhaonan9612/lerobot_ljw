@@ -135,7 +135,7 @@ class GamepadTeleop(Teleoperator):
         if isinstance(self.gamepad, MiracleGamepadController):
             # MiracleGamepadController: 返回增量字典 + hand_state
             deltas = self.gamepad.get_deltas()
-            deltas["hand_state"] = self.gamepad.get_hand_state()
+            deltas["hand_state"] = self.gamepad.get_gripper_delta()#self.gamepad.get_hand_state()
             return deltas
         elif isinstance(self.gamepad, PiperGamepadController):
             # PiperGamepadController: 返回增量字典
