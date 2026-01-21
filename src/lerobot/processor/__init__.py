@@ -72,19 +72,11 @@ from .pipeline import (
     RobotProcessorPipeline,
     TruncatedProcessorStep,
 )
-from .piper_processor import (
-    DeltaBoundsAndSafety,
-    EEDeltaToAbsolute,
-    ForwardKinematicsJointsToEE,
-    InverseKinematicsEEToJoints,
-    JointDeltaToAbsolute,
-    PoseDeltaToJoints,
-    RobotInfoProcessorStep,
-    JointDeltaToReverseObservationProcessorStep,
-    PoseDeltaToReverseObservationProcessorStep,
-    PoseDeltaToReverseObservationLocalProcessorStep,
-)
-from lerobot.motors.piper.tables import PIPER_ZERO_POSE
+
+# Lazy imports for Piper-specific modules (require jax)
+# Import these directly in your code if needed:
+#   from lerobot.processor.piper_processor import DeltaBoundsAndSafety, ...
+
 from lerobot.motors.miracle.tables import MIRACLE_ZERO_POSE
 from .policy_robot_bridge import (
     PolicyActionToRobotActionProcessorStep,
@@ -161,18 +153,8 @@ __all__ = [
     "TruncatedProcessorStep",
     "UnnormalizerProcessorStep",
     "VanillaObservationProcessorStep",
-    # Piper specific processors
-    "DeltaBoundsAndSafety",
-    "EEDeltaToAbsolute",
-    "ForwardKinematicsJointsToEE",
-    "InverseKinematicsEEToJoints",
-    "JointDeltaToAbsolute",
-    "PoseDeltaToJoints",
-    "JointDeltaToReverseObservationProcessorStep",
-    "PoseDeltaToReverseObservationProcessorStep",
-    "RobotInfoProcessorStep",
-    "PoseDeltaToReverseObservationLocalProcessorStep",
-    "PIPER_ZERO_POSE",
+    # Piper specific processors - use lazy import:
+    #   from lerobot.processor.piper_processor import DeltaBoundsAndSafety, ...
     "MIRACLE_ZERO_POSE",
     # ROS2 specific processors
     "EEDeltaToAbsoluteWithArmPrefix",
