@@ -159,6 +159,21 @@ class MiracleMotorsBus(MotorsBus):
 
         return self.ros2_manager.send_pose_command(ee_pose)
 
+    def joint_write(self, joint_positions: np.ndarray) -> bool:
+        """
+        Send joint command via ROS2 Topic.
+
+        Args:
+            joint_positions: 7 joint angles in radians
+
+        Returns:
+            True if command was successful
+        """
+        if not self._is_connected:
+            raise RuntimeError("Miracle motor bus is not connected")
+
+        return self.ros2_manager.send_joint_command(joint_positions)
+
     def get_state(self) -> dict[str, np.ndarray]:
         """
         Get current robot state via ROS2 Service.

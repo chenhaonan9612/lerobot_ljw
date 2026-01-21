@@ -46,8 +46,8 @@ class MiracleRobotROS2(Robot):
         else:
             self.arms = [self.config.arm_namespace]
 
-        # Control mode (only pose supported)
-        self.control_mode = "pose"
+        # Control mode (pose or joint)
+        self.control_mode = config.control_mode if hasattr(config, 'control_mode') else "pose"
 
         # Generate joint names
         self.joint_names = get_joint_names(self.arms[0]) if len(self.arms) == 1 else None
@@ -224,14 +224,16 @@ class MiracleRobotROS2(Robot):
 
     def send_action(self, action: dict[str, Any]) -> dict[str, Any]:
         """
-        Send pose action to robot via ROS2 Service.
+        Send pose or joint action to robot via ROS2 Topic.
 
         Args:
-            action: Dict containing EE pose ({arm}_ee_pos.x/y/z, {arm}_ee_quat.x/y/z/w)
-                    and optionally {arm}_hand_state (1-6)
+            action: Dict containing either:
+                - EE pose ({arm}_ee_pos.x/y/z, {arm}_ee_quat.x/y/z/w) for pose mode
+                - Joint positions ({arm}_joint{1-7}.pos) for joint mode
+                - Optionally {arm}_hand_state (1-6)
 
         Returns:
-            Dict containing sent pose AND control_joint from ROS2
+            Dict containing sent action values
         """
         if not self.is_connected:
             raise DeviceNotConnectedError(f"{self} is not connected.")
@@ -239,6 +241,12 @@ class MiracleRobotROS2(Robot):
         result = {}
 
         for arm in self.arms:
+            joint_names = get_joint_names(arm)
+
+            # Check for joint positions in action
+            joint_keys = [f"{name}.pos" for name in joint_names]
+            has_joint = all(k in action for k in joint_keys)
+
             # Check for EE pose in action with arm prefix
             ee_keys = [
                 f"{arm}_ee_pos.x", f"{arm}_ee_pos.y", f"{arm}_ee_pos.z",
@@ -246,7 +254,21 @@ class MiracleRobotROS2(Robot):
             ]
             has_ee = all(k in action for k in ee_keys)
 
-            if has_ee:
+            # Joint mode: send joint positions directly
+            if has_joint and self.control_mode == "joint":
+                joint_positions = np.array([action[k] for k in joint_keys], dtype=np.float32)
+
+                # Only send if action has changed
+                if self._action_changed(arm, joint_positions):
+                    self.buses[arm].joint_write(joint_positions)
+                    self._last_sent_action[arm] = joint_positions.copy()
+
+                # Add joint positions to result
+                for i, name in enumerate(joint_names):
+                    result[f"{name}.pos"] = float(joint_positions[i])
+
+            # Pose mode: send EE pose
+            elif has_ee:
                 ee_pose = np.array([
                     action[f"{arm}_ee_pos.x"], action[f"{arm}_ee_pos.y"], action[f"{arm}_ee_pos.z"],
                     action[f"{arm}_ee_quat.x"], action[f"{arm}_ee_quat.y"], action[f"{arm}_ee_quat.z"], action[f"{arm}_ee_quat.w"],
@@ -268,7 +290,6 @@ class MiracleRobotROS2(Robot):
                 self._last_control_joint = control_joint
 
                 # Add control_joint to result for dataset recording
-                joint_names = get_joint_names(arm)
                 for i, name in enumerate(joint_names):
                     result[f"{name}.pos"] = float(control_joint[i])
 
@@ -285,7 +306,6 @@ class MiracleRobotROS2(Robot):
             hand_state_key = f"{arm}_hand_state"
             if hand_state_key in action:
                 hand_state = int(action[hand_state_key])
-                # logging.info(f"[send_action] hand_state_key={hand_state_key}, hand_state={hand_state}")
                 if 1 <= hand_state <= 6:
                     logging.info(f"[send_action] Calling send_hand_command({hand_state})...")
                     try:

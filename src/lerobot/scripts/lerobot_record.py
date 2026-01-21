@@ -306,15 +306,22 @@ def record_loop(
             break
 
         # Get robot observation
+        t0 = time.perf_counter()
         obs = robot.get_observation()
+        t_get_obs = time.perf_counter() - t0
 
         # Applies a pipeline to the raw robot observation, default is IdentityProcessor
+        t0 = time.perf_counter()
         obs_processed = robot_observation_processor(obs)
+        t_obs_processor = time.perf_counter() - t0
 
+        t0 = time.perf_counter()
         if policy is not None or dataset is not None:
             observation_frame = build_dataset_frame(dataset.features, obs_processed, prefix=OBS_STR)
+        t_build_obs_frame = time.perf_counter() - t0
 
         # Get action from either policy or teleop
+        t0 = time.perf_counter()
         if policy is not None and preprocessor is not None and postprocessor is not None:
             action_values = predict_action(
                 observation=observation_frame,
@@ -331,7 +338,7 @@ def record_loop(
 
         elif policy is None and isinstance(teleop, Teleoperator):
             act = teleop.get_action()
-            #Get current info,仅仅适用于piper机械臂，当按“Y”时，要实现机械臂回零
+            #Get current info,仅仅适用于piper机械臂，当按"Y"时，要实现机械臂回零
             if "robot_info_processor" in kwargs:
                 info = teleop.get_info()
                 act = kwargs["robot_info_processor"]((act, obs_processed, info))
@@ -353,37 +360,53 @@ def record_loop(
             )
             timestamp = time.perf_counter() - start_episode_t
             continue
+        t_get_action = time.perf_counter() - t0
 
         # Applies a pipeline to the action, default is IdentityProcessor
+        t0 = time.perf_counter()
         if policy is not None and act_processed_policy is not None:
             action_values = act_processed_policy
             robot_action_to_send = robot_action_processor((act_processed_policy, obs))
         else:
             action_values = act_processed_teleop
             robot_action_to_send = robot_action_processor((act_processed_teleop, obs))
+        t_action_processor = time.perf_counter() - t0
 
         # Send action to robot
         # Action can eventually be clipped using `max_relative_target`,
         # so action actually sent is saved in the dataset. action = postprocessor.process(action)
         # TODO(steven, pepijn, adil): we should use a pipeline step to clip the action, so the sent action is the action that we input to the robot.
+        t0 = time.perf_counter()
         sent_action = robot.send_action(robot_action_to_send)
+        t_send_action = time.perf_counter() - t0
 
         # Apply post processor to sent_action if provided
         #在Miracle ROS中，把action给Miracle机器人执行后，会返回给我一个该执行action的关节逆解，需要存到dataset中，用于模型训练
+        t0 = time.perf_counter()
         if "robot_action_post_processor" in kwargs and kwargs["robot_action_post_processor"] is not None:
             post_action = kwargs["robot_action_post_processor"]((sent_action, obs))
             action_values = {**action_values, **post_action}
+        t_post_processor = time.perf_counter() - t0
 
         # Write to dataset
+        t0 = time.perf_counter()
         if dataset is not None:
             action_frame = build_dataset_frame(dataset.features, action_values, prefix=ACTION)
             frame = {**observation_frame, **action_frame, "task": single_task}
             dataset.add_frame(frame)
+        t_write_dataset = time.perf_counter() - t0
 
+        t0 = time.perf_counter()
         if display_data:
             log_rerun_data(observation=obs_processed, action=action_values)
+        t_display = time.perf_counter() - t0
 
         dt_s = time.perf_counter() - start_loop_t
+        print(f"[Timing] get_obs:{t_get_obs*1000:.1f}ms | obs_proc:{t_obs_processor*1000:.1f}ms | "
+              f"build_frame:{t_build_obs_frame*1000:.1f}ms | get_action:{t_get_action*1000:.1f}ms | "
+              f"action_proc:{t_action_processor*1000:.1f}ms | send_action:{t_send_action*1000:.1f}ms | "
+              f"post_proc:{t_post_processor*1000:.1f}ms | write_ds:{t_write_dataset*1000:.1f}ms | "
+              f"display:{t_display*1000:.1f}ms | total:{dt_s*1000:.1f}ms")
         precise_sleep(1 / fps - dt_s)
         timestamp = time.perf_counter() - start_episode_t
 

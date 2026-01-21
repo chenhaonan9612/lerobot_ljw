@@ -27,6 +27,9 @@ new_teleoperate_test2.py pattern.
    # 发送末端位姿命令 [x, y, z, qx, qy, qz, qw]
    {"type": "pose_cmd", "pose": [0.273367, -0.244208, 0.892534, 0.513666, 0.492683, 0.505794, 0.487426]}
 
+   # 发送关节角命令 [j1, j2, j3, j4, j5, j6, j7] (弧度)
+   {"type": "joint_cmd", "joint_positions": [0,0,0,0,0,0,0]}
+
    # 发送手部抓取命令 (grasp_type: 1-6)
    #   1: move_thumb   - 移动拇指
    #   2: bottle       - 抓瓶子
@@ -48,6 +51,9 @@ new_teleoperate_test2.py pattern.
 
    - pose_cmd 响应:
      {"type": "pose_response", "control_joint": [j1, j2, j3, j4, j5, j6, j7]}
+
+   - joint_cmd 响应:
+     {"type": "joint_response", "success": true}
 
    - hand_cmd 响应:
      {"type": "hand_response", "success": true}
@@ -71,8 +77,9 @@ ROS2 Topics
 
 Publishers (发布):
   /{arm}/teleoperation/cmd_pos          - PoseStamped  - 目标末端位姿
+  /{arm}/teleoperation/cmd_joint        - JointState   - 目标关节角
   /{arm}/teleoperation/cmd_get_state    - Bool         - 请求状态
-  /{arm}/teleoperation/cmd_set_state    - Bool         - 应用位姿
+  /{arm}/teleoperation/cmd_set_state    - Bool         - 应用位姿/关节
 
 Subscribers (订阅):
   /{arm}/teleoperation/cur_joint_states     - JointState  - 当前关节位置
@@ -148,6 +155,13 @@ class ROS2TopicBridgeNode(Node):
         self.pos_publisher = self.create_publisher(
             PoseStamped,
             f'/{arm_namespace}/teleoperation/cmd_pos',
+            RELIABLE_QOS
+        )
+
+        # Send target joint positions
+        self.joint_publisher = self.create_publisher(
+            JointState,
+            f'/{arm_namespace}/teleoperation/cmd_joint',
             RELIABLE_QOS
         )
 
@@ -343,6 +357,35 @@ class ROS2TopicBridgeNode(Node):
 
         return {"success": False}
 
+    def send_joint_command(self, joint_positions: list) -> dict:
+        """Send joint command via Topic.
+
+        Args:
+            joint_positions: List of 7 joint angles in radians
+
+        Returns:
+            dict with 'success' status
+        """
+        if len(joint_positions) != 7:
+            self.get_logger().error(f"Expected 7 joint values, got {len(joint_positions)}")
+            return {"success": False}
+
+        # Create and publish joint state message
+        msg = JointState()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.name = self.joint_names
+        msg.position = [float(p) for p in joint_positions]
+
+        self.joint_publisher.publish(msg)
+
+        # Send set_state command to apply the joint positions
+        set_msg = BoolMsg()
+        set_msg.data = False
+        self.set_state_publisher.publish(set_msg)
+
+        self.get_logger().info(f"Sent joint command: {joint_positions}")
+        return {"success": True}
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -383,6 +426,13 @@ def main():
                     result = node.send_hand_command(cmd.get("grasp_type", 0))
                     print(json.dumps({
                         "type": "hand_response",
+                        "success": result["success"],
+                    }), flush=True)
+
+                elif cmd_type == "joint_cmd":
+                    result = node.send_joint_command(cmd.get("joint_positions", []))
+                    print(json.dumps({
+                        "type": "joint_response",
                         "success": result["success"],
                     }), flush=True)
 

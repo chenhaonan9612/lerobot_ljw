@@ -51,7 +51,7 @@ from lerobot.datasets.utils import combine_feature_dicts
 from lerobot.datasets.video_utils import VideoEncodingManager
 from lerobot.motors.miracle import MIRACLE_SPECS, MIRACLE_ZERO_POSE
 
-FPS = 10
+FPS = 30
 RESET_TIME_SEC = 0.1
 
 
