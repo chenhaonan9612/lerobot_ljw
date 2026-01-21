@@ -147,7 +147,7 @@ def main():
         ](
             steps=[
                 DeltaBoundsAndSafety(
-                    max_translation_delta=0.015,
+                    max_translation_delta=0.018,
                     max_rotation_delta=5,
                     max_gripper_delta=0.25,
                 ),

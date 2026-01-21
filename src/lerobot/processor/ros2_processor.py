@@ -130,12 +130,11 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
         self.index += 1
         # 状态机：管理参考位姿的锁定和释放
         if has_nonzero_delta:
-            # 有非零 delta：清除静止位姿缓存，进入运动状态
-            self._last_stationary_pose = None
-
+            # 有非零 delta：进入运动状态
             if not self._is_moving:
-                # 从静止到运动：锁定当前位姿作为参考
+                # 从静止到运动：锁定当前位姿作为参考，清除静止缓存
                 self._is_moving = True
+                self._last_stationary_pose = None
                 self.reference_ee_pose = (current_xyz.copy(), current_wxyz.copy())
                 ref_xyz, ref_wxyz = self.reference_ee_pose
             else:
@@ -145,12 +144,23 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
                 else:
                     ref_xyz, ref_wxyz = current_xyz, current_wxyz
         else:
-            # 所有 delta 为零：释放运动锁定
-            self._is_moving = False
-            # 首次 delta=0 时记录当前位姿，后续复用
-            if self._last_stationary_pose is None:
+            # 所有 delta 为零
+            if self._is_moving:
+                # 刚从运动变为静止：使用上一帧的 reference_ee_pose 作为静止位姿
+                # 这样可以避免因为机械臂延迟导致的"回退"
+                if self.reference_ee_pose is not None:
+                    self._last_stationary_pose = (self.reference_ee_pose[0].copy(), self.reference_ee_pose[1].copy())
+                else:
+                    self._last_stationary_pose = (current_xyz.copy(), current_wxyz.copy())
+                self._is_moving = False
+
+            # 使用缓存的静止位姿
+            if self._last_stationary_pose is not None:
+                ref_xyz, ref_wxyz = self._last_stationary_pose
+            else:
+                # 首次或重置后，使用当前位姿
+                ref_xyz, ref_wxyz = current_xyz, current_wxyz
                 self._last_stationary_pose = (current_xyz.copy(), current_wxyz.copy())
-            ref_xyz, ref_wxyz = self._last_stationary_pose
 
         # 应用增量变换
         new_xyz, new_wxyz = self._apply_delta_with_rotation(
@@ -158,7 +168,7 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
         )
 
         # 测试
-        new_xyz = ref_xyz + np.array([delta_x, delta_y, delta_z])# self.new_xyz11# 
+        new_xyz = ref_xyz + np.array([delta_x, delta_y, delta_z])# self.new_xyz11#
         # new_wxyz = ref_wxyz  #self.new_wxyz1
 
         #应用齐次变换矩阵

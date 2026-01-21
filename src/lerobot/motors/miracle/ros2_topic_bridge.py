@@ -137,9 +137,11 @@ class ROS2TopicBridgeNode(Node):
         self._state_lock = threading.Lock()
         self._cur_joint_positions = [0.0] * 7
         self._control_joint_positions = [0.0] * 7
-        self._cur_ee_pose = [0.0] * 7
+        # EE pose: [x, y, z, qx, qy, qz, qw] - use valid unit quaternion [0.273367, -0.244208, 0.892534, 0.513666, 0.492683, 0.505794, 0.487426]
+        self._cur_ee_pose = [0.273367, -0.244208, 0.892534, 0.513666, 0.492683, 0.505794, 0.487426]
         self._cur_hand_joint = [0.0] * 7
         self._cur_grasp_type = 0
+        self._pose_received = False  # Flag to track if we've received valid pose data
 
         # ---------- Publishers ----------
         # Send target arm pose
@@ -227,6 +229,7 @@ class ROS2TopicBridgeNode(Node):
         q = msg.pose.orientation
         with self._state_lock:
             self._cur_ee_pose = [p.x, p.y, p.z, q.x, q.y, q.z, q.w]
+            self._pose_received = True
 
     def _cur_hand_joint_cb(self, msg: JointState):
         with self._state_lock:
@@ -248,8 +251,13 @@ class ROS2TopicBridgeNode(Node):
         # First request fresh state
         self.request_state()
 
-        # Spin once to process any incoming messages
-        rclpy.spin_once(self, timeout_sec=0.05)
+        # Spin to process incoming messages, wait for valid pose if not received yet
+        max_attempts = 20 if not self._pose_received else 1
+        for _ in range(max_attempts):
+            rclpy.spin_once(self, timeout_sec=0.05)
+            with self._state_lock:
+                if self._pose_received:
+                    break
 
         with self._state_lock:
             return {
@@ -320,9 +328,10 @@ class ROS2TopicBridgeNode(Node):
         self.get_logger().info(f"[send_hand_command] Waiting for response...")
         rclpy.spin_until_future_complete(self, future, timeout_sec=2.0)
 
-        if future.result():
+        result = future.result()
+        if result is not None:
             try:
-                response = json.loads(future.result().json_response)
+                response = json.loads(result.json_response)
                 self.get_logger().info(f"[send_hand_command] Response: {response}")
                 success = response.get("code") == 0
                 self.get_logger().info(f"Hand command {GRASP_TYPE_NAMES[grasp_type]}: {'success' if success else 'failed'}")

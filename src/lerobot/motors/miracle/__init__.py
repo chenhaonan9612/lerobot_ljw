@@ -29,7 +29,6 @@ class HandGraspType(IntEnum):
     NON_INFLATABLE_BAG = 4  # 无充气的包装袋
     INFLATABLE_BAG = 5      # 充气的包装袋
     OPEN = 6                # 打开手指
-    ZERO = 7                # 回零状态
 
 
 GRASP_TYPE_NAMES = {

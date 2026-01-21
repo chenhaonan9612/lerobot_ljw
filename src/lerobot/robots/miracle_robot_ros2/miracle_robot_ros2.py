@@ -286,7 +286,7 @@ class MiracleRobotROS2(Robot):
             if hand_state_key in action:
                 hand_state = int(action[hand_state_key])
                 # logging.info(f"[send_action] hand_state_key={hand_state_key}, hand_state={hand_state}")
-                if 1 <= hand_state <= 7:
+                if 1 <= hand_state <= 6:
                     logging.info(f"[send_action] Calling send_hand_command({hand_state})...")
                     try:
                         self.buses[arm].send_hand_command(hand_state)

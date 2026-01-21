@@ -38,7 +38,7 @@ class MiracleGamepadController(InputController):
 
     def __init__(
         self,
-        translation_delta_step: float = 0.015,  #15mm
+        translation_delta_step: float = 0.018,  #18mm
         rotation_delta_step: float = 5,  # 5 degrees
         gripper_delta_step: float = 0.1,  # 10% step (deprecated, use hand_state)
         deadzone: float = 0.8,
@@ -264,7 +264,7 @@ class MiracleGamepadController(InputController):
         """Get gripper delta. (Deprecated: use get_hand_state instead)
 
         Triggers now control hand_state:
-        - left_trigger pressed: set hand_state to 0
+        - left_trigger pressed: set hand_state to 6 (open)
         - right_trigger pressed: set hand_state to 2 (bottle grasp)
         """
         if not self.running or self.joystick is None:
@@ -275,18 +275,20 @@ class MiracleGamepadController(InputController):
 
         # Trigger threshold for considering the trigger as pressed
         trigger_threshold = 0.5
-
+        state=0
         if right_trigger > trigger_threshold:
             with self._hand_state_lock:
                 self._current_hand_state = 2
+                state=self._current_hand_state
             logging.info("Hand state set to: 2 (bottle grasp)")
 
         if left_trigger > trigger_threshold:
             with self._hand_state_lock:
-                self._current_hand_state = 0
-            logging.info("Hand state set to: 0 (no change)")
-
-        return 0.0
+                self._current_hand_state = 6
+                state=self._current_hand_state
+            logging.info("Hand state set to: 6 (open)")
+        self._current_hand_state=0
+        return state
 
     def get_hand_state(self) -> int:
         """Get current hand state (1-6) and reset to 0 after reading.
