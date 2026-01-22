@@ -199,18 +199,25 @@ class ROS2TopicManager:
         if isinstance(pose, np.ndarray):
             pose = pose.tolist()
 
-        response = self._send_and_wait({"type": "pose_cmd", "pose": pose}, timeout=2.0)
-
-        if response and response.get("type") == "pose_response":
-            control_joint = response.get("control_joint", [0.0] * 7)
-            return {
-                "control_joint": np.array(control_joint, dtype=np.float32),
-            }
-
-        # Return zeros if no response
+        # Fire and forget - don't wait for response to reduce latency
+        self._send_raw({"type": "pose_cmd", "pose": pose})
         return {
             "control_joint": np.zeros(7, dtype=np.float32),
         }
+
+        # TODO: Uncomment below to wait for control_joint response (adds ~30ms latency)
+        # response = self._send_and_wait({"type": "pose_cmd", "pose": pose}, timeout=2.0)
+        #
+        # if response and response.get("type") == "pose_response":
+        #     control_joint = response.get("control_joint", [0.0] * 7)
+        #     return {
+        #         "control_joint": np.array(control_joint, dtype=np.float32),
+        #     }
+        #
+        # # Return zeros if no response
+        # return {
+        #     "control_joint": np.zeros(7, dtype=np.float32),
+        # }
 
     def is_alive(self) -> bool:
         """Check if bridge process is running."""

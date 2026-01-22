@@ -235,12 +235,16 @@ class MiracleRobotROS2(Robot):
         Returns:
             Dict containing sent action values
         """
+        import time
+        t_start = time.perf_counter()
+
         if not self.is_connected:
             raise DeviceNotConnectedError(f"{self} is not connected.")
 
         result = {}
 
         for arm in self.arms:
+            t0 = time.perf_counter()
             joint_names = get_joint_names(arm)
 
             # Check for joint positions in action
@@ -253,8 +257,10 @@ class MiracleRobotROS2(Robot):
                 f"{arm}_ee_quat.x", f"{arm}_ee_quat.y", f"{arm}_ee_quat.z", f"{arm}_ee_quat.w"
             ]
             has_ee = all(k in action for k in ee_keys)
+            t_check = time.perf_counter() - t0
 
             # Joint mode: send joint positions directly
+            t0 = time.perf_counter()
             if has_joint and self.control_mode == "joint":
                 joint_positions = np.array([action[k] for k in joint_keys], dtype=np.float32)
 
@@ -266,9 +272,13 @@ class MiracleRobotROS2(Robot):
                 # Add joint positions to result
                 for i, name in enumerate(joint_names):
                     result[f"{name}.pos"] = float(joint_positions[i])
+            t_joint = time.perf_counter() - t0
 
             # Pose mode: send EE pose
-            elif has_ee:
+            t0 = time.perf_counter()
+            t_pose_write = 0.0
+            t_get_state = 0.0
+            if has_ee and self.control_mode != "joint":
                 ee_pose = np.array([
                     action[f"{arm}_ee_pos.x"], action[f"{arm}_ee_pos.y"], action[f"{arm}_ee_pos.z"],
                     action[f"{arm}_ee_quat.x"], action[f"{arm}_ee_quat.y"], action[f"{arm}_ee_quat.z"], action[f"{arm}_ee_quat.w"],
@@ -276,7 +286,9 @@ class MiracleRobotROS2(Robot):
 
                 # Only send pose if action has changed from last sent
                 if self._action_changed(arm, ee_pose):
+                    t_pw = time.perf_counter()
                     response = self.buses[arm].pose_write(ee_pose)
+                    t_pose_write = time.perf_counter() - t_pw
                     control_joint = response["control_joint"]
                     self._last_sent_action[arm] = ee_pose.copy()
                 else:
@@ -284,7 +296,9 @@ class MiracleRobotROS2(Robot):
                     if self._last_control_joint is not None:
                         control_joint = self._last_control_joint
                     else:
+                        t_gs = time.perf_counter()
                         state = self.buses[arm].get_state()
+                        t_get_state = time.perf_counter() - t_gs
                         control_joint = state["control_joint"]
 
                 self._last_control_joint = control_joint
@@ -301,19 +315,25 @@ class MiracleRobotROS2(Robot):
                 result[f"{arm}_ee_quat.y"] = float(ee_pose[4])
                 result[f"{arm}_ee_quat.z"] = float(ee_pose[5])
                 result[f"{arm}_ee_quat.w"] = float(ee_pose[6])
+            t_pose = time.perf_counter() - t0
 
             # Handle hand_state command
+            t0 = time.perf_counter()
             hand_state_key = f"{arm}_hand_state"
             if hand_state_key in action:
                 hand_state = int(action[hand_state_key])
                 if 1 <= hand_state <= 6:
-                    logging.info(f"[send_action] Calling send_hand_command({hand_state})...")
                     try:
                         self.buses[arm].send_hand_command(hand_state)
-                        logging.info(f"[send_action] send_hand_command completed")
                     except Exception as e:
                         logging.error(f"[send_action] send_hand_command failed: {e}", exc_info=True)
                 result[hand_state_key] = hand_state
+            t_hand = time.perf_counter() - t0
+
+            t_total = time.perf_counter() - t_start
+            print(f"[send_action] check:{t_check*1000:.1f}ms | joint:{t_joint*1000:.1f}ms | "
+                         f"pose:{t_pose*1000:.1f}ms (write:{t_pose_write*1000:.1f}ms, get_state:{t_get_state*1000:.1f}ms) | "
+                         f"hand:{t_hand*1000:.1f}ms | total:{t_total*1000:.1f}ms")
 
         return result
 

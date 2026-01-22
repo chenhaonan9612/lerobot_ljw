@@ -266,9 +266,9 @@ class ROS2TopicBridgeNode(Node):
         self.request_state()
 
         # Spin to process incoming messages, wait for valid pose if not received yet
-        max_attempts = 20 if not self._pose_received else 1
+        max_attempts = 30 if not self._pose_received else 1
         for _ in range(max_attempts):
-            rclpy.spin_once(self, timeout_sec=0.05)
+            rclpy.spin_once(self, timeout_sec=0.005)
             with self._state_lock:
                 if self._pose_received:
                     break
@@ -309,11 +309,11 @@ class ROS2TopicBridgeNode(Node):
         set_msg.data = True
         self.set_state_publisher.publish(set_msg)
 
-        # Spin to get control_joint response
-        rclpy.spin_once(self, timeout_sec=0.1)
+        # # Spin to get control_joint response
+        # rclpy.spin_once(self, timeout_sec=0.1)
 
-        with self._state_lock:
-            return {"control_joint": self._control_joint_positions.copy()}
+        # with self._state_lock:
+        #     return {"control_joint": self._control_joint_positions.copy()}
 
     def send_hand_command(self, grasp_type: int) -> dict:
         """Send hand grasp command via ROS2 MotionJoints service."""
@@ -416,11 +416,11 @@ def main():
                     print(json.dumps({"type": "state", "data": state}), flush=True)
 
                 elif cmd_type == "pose_cmd":
-                    result = node.send_pose_command(cmd.get("pose", []))
-                    print(json.dumps({
-                        "type": "pose_response",
-                        "control_joint": result["control_joint"],
-                    }), flush=True)
+                    node.send_pose_command(cmd.get("pose", []))
+                    # print(json.dumps({
+                    #     "type": "pose_response",
+                    #     "control_joint": result["control_joint"],
+                    # }), flush=True)
 
                 elif cmd_type == "hand_cmd":
                     result = node.send_hand_command(cmd.get("grasp_type", 0))

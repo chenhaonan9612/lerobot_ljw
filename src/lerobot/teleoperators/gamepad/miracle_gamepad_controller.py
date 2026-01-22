@@ -38,8 +38,8 @@ class MiracleGamepadController(InputController):
 
     def __init__(
         self,
-        translation_delta_step: float = 0.018,  #18mm
-        rotation_delta_step: float = 5,  # 5 degrees
+        translation_delta_step: float = 0.005,  #7mm
+        rotation_delta_step: float = 0.8,  # 2 degrees
         gripper_delta_step: float = 0.1,  # 10% step (deprecated, use hand_state)
         deadzone: float = 0.8,
     ):
@@ -197,6 +197,9 @@ class MiracleGamepadController(InputController):
                 elif event.button == self.button_map.get('b', 1):
                     self.go_home_triggered = True
                     logging.info("Go home triggered")
+                elif event.button == self.button_map.get('y', 3):
+                    self._current_hand_state = 1
+                    logging.info("Hand state set to: 1")
 
             elif event.type == pygame.JOYBUTTONUP:
                 if event.button == self.button_map.get('lb', 4):
@@ -275,7 +278,7 @@ class MiracleGamepadController(InputController):
 
         # Trigger threshold for considering the trigger as pressed
         trigger_threshold = 0.5
-        state=0
+        state=self._current_hand_state
         if right_trigger > trigger_threshold:
             with self._hand_state_lock:
                 self._current_hand_state = 2
