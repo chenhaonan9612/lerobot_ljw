@@ -86,7 +86,7 @@ def main():
             # Check for EE pose with arm prefix
             ee_keys = [
                 f"{arm}_ee_pos.x", f"{arm}_ee_pos.y", f"{arm}_ee_pos.z",
-                f"{arm}_ee_quat.x", f"{arm}_ee_quat.y", f"{arm}_ee_quat.z", f"{arm}_ee_quat.w"
+                f"{arm}_ee_quat.x", f"{arm}_ee_quat.y", f"{arm}_ee_quat.z", f"{arm}_ee_quat.w", f"{arm}_hand_state"
             ]
             has_ee_pose = all(k in recorded_action for k in ee_keys)
 

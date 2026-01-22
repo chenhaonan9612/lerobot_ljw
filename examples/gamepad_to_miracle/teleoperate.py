@@ -34,9 +34,8 @@ from lerobot.processor.piper_processor import (
     JointDeltaToAbsolute,
     JointDeltaToReverseObservationProcessorStep,
     RobotInfoProcessorStep,
-    PoseDeltaToReverseObservationLocalProcessorStep,
 )
-from lerobot.processor.ros2_processor import EEDeltaToAbsoluteWithArmPrefix
+from lerobot.processor.ros2_processor import EEDeltaToAbsoluteWithArmPrefix, PoseDeltaToReverseObservationLocalProcessorStep
 from lerobot.motors.miracle import MIRACLE_ZERO_POSE, MIRACLE_SPECS
 from lerobot.robots.miracle_robot_ros2.config_miracle_robot_ros2 import MiracleRobotROS2Config
 from lerobot.robots.miracle_robot_ros2.miracle_robot_ros2 import MiracleRobotROS2, get_joint_names
@@ -78,7 +77,7 @@ def main():
     motor_names_with_gripper = motor_names + [f"{args.arm}_gripper"]
 
     # Build joint limits with arm prefix for gripper
-    joint_limits = dict(MIRACLE_SPECS["joint_limits"])
+    joint_limits = dict(MIRACLE_SPECS[f"{args.arm}_joint_limits"])
     joint_limits[f"{args.arm}_gripper"] = MIRACLE_SPECS["gripper_limits"]["gripper"]
 
     # Build processor pipelines based on control mode
@@ -122,8 +121,8 @@ def main():
         ](
             steps=[
                 DeltaBoundsAndSafety(
-                    max_translation_delta=0.01,
-                    max_rotation_delta=4,
+                    max_translation_delta=0.005,
+                    max_rotation_delta=0.8,
                     max_gripper_delta=0.25,
                 ),
                 EEDeltaToAbsoluteWithArmPrefix(
