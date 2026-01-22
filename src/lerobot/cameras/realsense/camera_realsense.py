@@ -167,6 +167,21 @@ class RealSenseCamera(Camera):
         if self.is_connected:
             raise DeviceAlreadyConnectedError(f"{self} is already connected.")
 
+        self._start_pipeline()
+
+        if warmup:
+            try:
+                self._warmup_camera()
+            except RuntimeError as e:
+                # Warmup failed, try hardware reset and reconnect
+                logger.warning(f"{self} warmup failed, attempting hardware reset: {e}")
+                self._reset_and_reconnect()
+                self._warmup_camera()
+
+        logger.info(f"{self} connected.")
+
+    def _start_pipeline(self) -> None:
+        """Initialize and start the RealSense pipeline."""
         self.rs_pipeline = rs.pipeline()
         rs_config = rs.config()
         self._configure_rs_pipeline_config(rs_config)
@@ -182,16 +197,39 @@ class RealSenseCamera(Camera):
 
         self._configure_capture_settings()
 
-        if warmup:
-            time.sleep(
-                1
-            )  # NOTE(Steven): RS cameras need a bit of time to warm up before the first read. If we don't wait, the first read from the warmup will raise.
-            start_time = time.time()
-            while time.time() - start_time < self.warmup_s:
-                self.read()
-                time.sleep(0.1)
+    def _warmup_camera(self) -> None:
+        """Perform camera warmup by reading frames."""
+        time.sleep(1)  # RS cameras need time to warm up before first read
+        start_time = time.time()
+        while time.time() - start_time < self.warmup_s:
+            self.read(timeout_ms=5000)
+            time.sleep(0.1)
 
-        logger.info(f"{self} connected.")
+    def _reset_and_reconnect(self) -> None:
+        """Reset the camera hardware and reconnect."""
+        # Stop current pipeline
+        if self.rs_pipeline:
+            try:
+                self.rs_pipeline.stop()
+            except Exception:
+                pass
+            self.rs_pipeline = None
+            self.rs_profile = None
+
+        # Find and reset the device
+        context = rs.context()
+        devices = context.query_devices()
+        for device in devices:
+            if device.get_info(rs.camera_info.serial_number) == self.serial_number:
+                logger.info(f"Resetting {self}...")
+                device.hardware_reset()
+                break
+
+        # Wait for device to reconnect
+        time.sleep(5)
+
+        # Restart pipeline
+        self._start_pipeline()
 
     @staticmethod
     def find_cameras() -> list[dict[str, Any]]:
