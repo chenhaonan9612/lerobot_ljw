@@ -312,9 +312,33 @@ class OpenCVCamera(Camera):
         else:
             targets_to_scan = [int(i) for i in range(MAX_OPENCV_INDEX)]
 
+        def try_open_camera(target, timeout_s: float = 2.0):
+            """尝试打开相机，带超时机制"""
+            import threading
+            result = {"camera": None, "opened": False}
+            
+            def _open():
+                try:
+                    cam = cv2.VideoCapture(target)
+                    result["camera"] = cam
+                    result["opened"] = cam.isOpened()
+                except Exception:
+                    result["opened"] = False
+            
+            thread = threading.Thread(target=_open, daemon=True)
+            thread.start()
+            thread.join(timeout=timeout_s)
+            
+            if thread.is_alive():
+                # 超时，跳过该设备
+                logger.debug(f"Timeout opening {target}, skipping...")
+                return None
+            
+            return result["camera"] if result["opened"] else None
+
         for target in targets_to_scan:
-            camera = cv2.VideoCapture(target)
-            if camera.isOpened():
+            camera = try_open_camera(target, timeout_s=2.0)
+            if camera is not None and camera.isOpened():
                 default_width = int(camera.get(cv2.CAP_PROP_FRAME_WIDTH))
                 default_height = int(camera.get(cv2.CAP_PROP_FRAME_HEIGHT))
                 default_fps = camera.get(cv2.CAP_PROP_FPS)
