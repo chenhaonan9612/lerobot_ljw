@@ -46,7 +46,7 @@ class TrainPipelineConfig(HubMixin):
     # `dir` is the directory of an existing run with at least one checkpoint in it.
     # Note that when resuming a run, the default behavior is to use the configuration from the checkpoint,
     # regardless of what's provided with the training command at the time of resumption.
-    resume: bool = False
+    resume: bool = True
     # `seed` is used for training (eg: model initialization, dataset shuffling)
     # AND for the evaluation environments.
     seed: int | None = 1000
@@ -77,7 +77,7 @@ class TrainPipelineConfig(HubMixin):
     rename_map: dict[str, str] = field(default_factory=dict)
     # If True and policy.pretrained_path is set, load processors from that path instead of rebuilding them.
     use_pretrained_processor: bool = True
-    checkpoint_path: Path | None = field(init=False, default=None)
+    checkpoint_path: Path | None = field(default=None)
 
     def validate(self) -> None:
         # HACK: We parse again the cli args here to get the pretrained paths if there was some.
