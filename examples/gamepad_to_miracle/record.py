@@ -50,6 +50,7 @@ from lerobot.datasets.pipeline_features import aggregate_pipeline_dataset_featur
 from lerobot.datasets.utils import combine_feature_dicts
 from lerobot.datasets.video_utils import VideoEncodingManager
 from lerobot.motors.miracle import MIRACLE_SPECS, MIRACLE_ZERO_POSE
+from lerobot.utils.visualization_utils import init_rerun
 
 FPS = 30
 RESET_TIME_SEC = 0.1
@@ -75,8 +76,9 @@ def main():
     camera_config = {}
     if args.use_cameras:
         camera_config = {
-            "front": OpenCVCameraConfig(index_or_path="/dev/video8", width=640, height=480, fps=args.fps),
-            "wrist": RealSenseCameraConfig(serial_number_or_name="418222063022", width=640, height=480, fps=args.fps),
+            "front": RealSenseCameraConfig(serial_number_or_name="235422302068", width=640, height=480, fps=args.fps),
+            "wrist": RealSenseCameraConfig(serial_number_or_name="323622273001", width=640, height=480, fps=args.fps),
+            "body": RealSenseCameraConfig(serial_number_or_name="234222302181", width=640, height=480, fps=args.fps),
         }
 
     # Robot configuration
@@ -226,6 +228,7 @@ def main():
             robot_type=robot.name,
             use_videos=args.use_cameras,
             image_writer_threads=4 if args.use_cameras else 0,
+            video_backend="pyav"
         )
 
         # Connect robot and teleoperator
@@ -234,6 +237,7 @@ def main():
 
         # Initialize keyboard listener
         listener, events = init_keyboard_listener()
+        init_rerun(session_name="gamepad_miracle_record")
 
         if not robot.is_connected or not gamepad.is_connected:
             raise ValueError("Robot or teleop is not connected!")
