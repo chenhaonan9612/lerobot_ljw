@@ -174,6 +174,7 @@ class MiracleRobotROS2(Robot):
         logger.info(f"{self} configured")
 
     def reset(self) -> None:
+        self.go_to_zero()
         self._last_control_joint = None
         self._last_sent_action.clear()
 
