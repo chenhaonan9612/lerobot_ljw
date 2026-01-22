@@ -257,6 +257,11 @@ class EEDeltaToAbsoluteWithArmPrefix(ProcessorStep):
     ) -> tuple[np.ndarray, np.ndarray]:
         """使用旋转矩阵应用增量(默认方法)"""
         ref_xyzw = np.array([ref_wxyz[1], ref_wxyz[2], ref_wxyz[3], ref_wxyz[0]])
+        # 检查四元数是否为零向量，如果是则使用单位四元数
+        quat_norm = np.linalg.norm(ref_xyzw)
+        if quat_norm < 1e-10:
+            # 使用单位四元数 [x, y, z, w] = [0, 0, 0, 1]
+            ref_xyzw = np.array([0.0, 0.0, 0.0, 1.0])
         ref_rot = Rotation.from_quat(ref_xyzw)
         delta_rot_euler = np.radians([delta_roll, delta_pitch, delta_yaw])
         delta_rot = Rotation.from_euler('xyz', delta_rot_euler)

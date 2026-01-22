@@ -28,7 +28,8 @@ import numpy as np
 
 from lerobot.motors import Motor, MotorsBus
 
-from .ros2_topic_manager import ROS2TopicManager
+# from .ros2_topic_manager import ROS2TopicManager
+from .ros2_direct_manager import ROS2DirectManager
 from .tables import MIRACLE_SPECS, ROS2_SERVICE_TIMEOUT
 
 logger = logging.getLogger(__name__)
@@ -74,9 +75,12 @@ class MiracleMotorsBus(MotorsBus):
         super().__init__(port=port, motors=motors, **kwargs)
 
         self.arm_namespace = arm_namespace
-        self.ros2_manager = ROS2TopicManager(
+        # self.ros2_manager = ROS2TopicManager(
+        #     arm_namespace=arm_namespace,
+        #     ros2_setup_path=ros2_setup_path,
+        # )
+        self.ros2_manager = ROS2DirectManager(
             arm_namespace=arm_namespace,
-            ros2_setup_path=ros2_setup_path,
         )
 
         self._is_connected = False
