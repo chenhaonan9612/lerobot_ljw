@@ -30,6 +30,9 @@ accelerate launch \
  --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \
  --policy.type=pi05 \
  --output_dir=./outputs/pi05_piper \
+ --resume=true \
+ --checkpoint_path=/home/lijiawei/VLA_PROJECTS/lerobotpiper/outputs/pi05_piper/checkpoints/last \
+ --config_path=/home/lijiawei/VLA_PROJECTS/lerobotpiper/outputs/pi05_piper/checkpoints/last/pretrained_model/train_config.json \
  --job_name=pi05_piper_pick_water \
  --policy.repo_id=lerobot/pi05_base \
  --policy.train_expert_only=true \
@@ -44,7 +47,7 @@ accelerate launch \
  --policy.device=cuda \
  --batch_size=8 \
  --save_freq=4000 \
- --use_pretrained_processor=False
+ --use_pretrained_processor=false
 
 # 计算经过 DataProcessPipeline 后的数据的 norm_stats
 
