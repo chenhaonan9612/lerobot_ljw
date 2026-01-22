@@ -302,7 +302,12 @@ class OpenCVCamera(Camera):
 
         targets_to_scan: list[str | int]
         if platform.system() == "Linux":
-            possible_paths = sorted(Path("/dev").glob("video*"), key=lambda p: p.name)
+            import re
+            # 只匹配 video 后面紧跟数字的设备（如 video0, video1, video12）
+            possible_paths = [
+                p for p in sorted(Path("/dev").glob("video*"), key=lambda p: p.name)
+                if re.match(r'^video\d+$', p.name)
+            ]
             targets_to_scan = [str(p) for p in possible_paths]
         else:
             targets_to_scan = [int(i) for i in range(MAX_OPENCV_INDEX)]
