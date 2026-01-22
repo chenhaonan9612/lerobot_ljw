@@ -1,8 +1,13 @@
 # ros2 运行在当前项目中，在部署环境时需要执行的命令
 
-source /opt/ros/jazzy/setup.bash
-colcon build --packages-select robot_msg #在有更新的时候 build
-source ros2/install/setup.bash
+source /opt/ros/jazzy/setup.bash #在机器人上执行
+source /opt/ros/humble/setup.bash
+source /opt/tq/robot_msg/install/setup.bash
+source /opt/tq/ros2.env
+
+下面两行只需要在ros2_sercice时才需要
+#colcon build --packages-select robot_msg #在有更新的时候 build
+#source ros2/install/setup.bash
 
 # MiracleRobot 网络
 
@@ -17,7 +22,7 @@ export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 
 # gamepad 录制 MiracleRobot 数据
 
-python examples/gamepad_to_miracle/record.py --arm right_arm --control-mode pose --repo-id test/miracle_test --data-dir ./data/ --num-episodes 1
+python examples/gamepad_to_miracle/record.py --arm right_arm --control-mode pose --repo-id test/miracle_test --data-dir ./data/ --use-cameras --num-episodes 1
 
 # 训练 pi05
 
