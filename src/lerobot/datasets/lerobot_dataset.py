@@ -1101,18 +1101,24 @@ class LeRobotDataset(torch.utils.data.Dataset):
         else:
             self.image_writer.save_image(image=image, fpath=fpath, compress_level=compress_level)
 
-    def add_frame(self, frame: dict) -> None:
+    def add_frame(self, frame: dict, skip_validation: bool = False) -> None:
         """
         This function only adds the frame to the episode_buffer. Apart from images — which are written in a
         temporary directory — nothing is written to disk. To save those frames, the 'save_episode()' method
         then needs to be called.
+
+        Args:
+            frame: The frame data to add.
+            skip_validation: If True, skip frame validation for better performance.
+                             Only use this after validating the first frame of an episode.
         """
         # Convert torch to numpy if needed
         for name in frame:
             if isinstance(frame[name], torch.Tensor):
                 frame[name] = frame[name].numpy()
 
-        validate_frame(frame, self.features)
+        if not skip_validation:
+            validate_frame(frame, self.features)
 
         if self.episode_buffer is None:
             self.episode_buffer = self.create_episode_buffer()
