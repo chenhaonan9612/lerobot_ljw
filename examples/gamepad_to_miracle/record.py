@@ -227,6 +227,9 @@ def main():
                 repo_id=args.repo_id,
                 root=dataset_path,
             )
+            # Start image writer for async image saving
+            if args.use_cameras:
+                dataset.start_image_writer(num_processes=2, num_threads=4)
             logging.info(f"Resumed existing dataset with {dataset.num_episodes} episodes")
         else:
             dataset = LeRobotDataset.create(
