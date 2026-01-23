@@ -361,6 +361,7 @@ class MiracleRobotROS2(Robot):
             zero_pose = np.array(temp[:7], dtype=np.float32)
             logger.info(f"{self} go_to_zero: arm={arm}, zero_pose={zero_pose}")
             self.buses[arm].pose_write(zero_pose)
+            self.buses[arm].send_hand_command(6)
 
         logger.info(f"{self} moved to zero position.")
 
