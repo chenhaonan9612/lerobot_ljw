@@ -402,11 +402,12 @@ def record_loop(
         t_display = time.perf_counter() - t0
 
         dt_s = time.perf_counter() - start_loop_t
-        print(f"[Timing] get_obs:{t_get_obs*1000:.1f}ms | obs_proc:{t_obs_processor*1000:.1f}ms | "
-              f"build_frame:{t_build_obs_frame*1000:.1f}ms | get_action:{t_get_action*1000:.1f}ms | "
-              f"action_proc:{t_action_processor*1000:.1f}ms | send_action:{t_send_action*1000:.1f}ms | "
-              f"post_proc:{t_post_processor*1000:.1f}ms | write_ds:{t_write_dataset*1000:.1f}ms | "
-              f"display:{t_display*1000:.1f}ms | total:{dt_s*1000:.1f}ms")
+        # print(f"[Timing] get_obs:{t_get_obs*1000:.1f}ms | obs_proc:{t_obs_processor*1000:.1f}ms | "
+        #       f"build_frame:{t_build_obs_frame*1000:.1f}ms | get_action:{t_get_action*1000:.1f}ms | "
+        #       f"action_proc:{t_action_processor*1000:.1f}ms | send_action:{t_send_action*1000:.1f}ms | "
+        #       f"post_proc:{t_post_processor*1000:.1f}ms | write_ds:{t_write_dataset*1000:.1f}ms | "
+        #       f"display:{t_display*1000:.1f}ms | total:{dt_s*1000:.1f}ms")
+        print(f"[Timing] get_obs:{t_get_obs*1000:.1f}ms | total:{dt_s*1000:.1f}ms")
         precise_sleep(1 / fps - dt_s)
         timestamp = time.perf_counter() - start_episode_t
 

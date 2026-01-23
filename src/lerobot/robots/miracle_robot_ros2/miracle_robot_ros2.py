@@ -332,9 +332,9 @@ class MiracleRobotROS2(Robot):
             t_hand = time.perf_counter() - t0
 
             t_total = time.perf_counter() - t_start
-            print(f"[send_action] check:{t_check*1000:.1f}ms | joint:{t_joint*1000:.1f}ms | "
-                         f"pose:{t_pose*1000:.1f}ms (write:{t_pose_write*1000:.1f}ms, get_state:{t_get_state*1000:.1f}ms) | "
-                         f"hand:{t_hand*1000:.1f}ms | total:{t_total*1000:.1f}ms")
+            # print(f"[send_action] check:{t_check*1000:.1f}ms | joint:{t_joint*1000:.1f}ms | "
+            #              f"pose:{t_pose*1000:.1f}ms (write:{t_pose_write*1000:.1f}ms, get_state:{t_get_state*1000:.1f}ms) | "
+            #              f"hand:{t_hand*1000:.1f}ms | total:{t_total*1000:.1f}ms")
 
         return result
 
