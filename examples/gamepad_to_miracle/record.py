@@ -49,7 +49,7 @@ from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.datasets.pipeline_features import aggregate_pipeline_dataset_features, create_initial_features
 from lerobot.datasets.utils import combine_feature_dicts
 from lerobot.datasets.video_utils import VideoEncodingManager
-from lerobot.motors.miracle import MIRACLE_SPECS, MIRACLE_ZERO_POSE
+from lerobot.motors.miracle import MIRACLE_SPECS, MIRACLE_ZERO_POSE, MIRACLE_ZERO_POSE_RIGHT_4Q
 from lerobot.utils.visualization_utils import init_rerun
 
 FPS = 30
@@ -170,7 +170,7 @@ def main():
                 RobotInfoProcessorStep(robot),
                 PoseDeltaToReverseObservationLocalProcessorStep(
                     teleop=gamepad,
-                    zero_pose=MIRACLE_ZERO_POSE.copy(),
+                    zero_pose=MIRACLE_ZERO_POSE_RIGHT_4Q.copy(),
                 ),
             ],
             to_transition=robot_action_observation_info_to_transition,
