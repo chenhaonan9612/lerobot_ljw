@@ -423,7 +423,9 @@ class PoseDeltaToReverseObservationLocalProcessorStep(ProcessorStep):
     与 piper_processor.py 中的同名类类似，但：
     - 使用 {arm}_ee_pos.x 格式的 observation 键名
     - 使用 hand_state 替代 gripper_delta
-    - zero_pose 为 6 维（不含 hand）
+    - zero_pose 支持两种格式：
+      - 6 维欧拉角格式：[pos_x, pos_y, pos_z, roll, pitch, yaw]
+      - 7 维四元数格式：[pos_x, pos_y, pos_z, qw, qx, qy, qz]
 
     Attributes:
         arm_namespace: 手臂命名空间，如 "right_arm"
@@ -432,7 +434,7 @@ class PoseDeltaToReverseObservationLocalProcessorStep(ProcessorStep):
         position_tolerance: 位置容差（米）
         rotation_tolerance_deg: 旋转容差（度）
         settle_steps: 稳定检测步数
-        zero_pose: 零点位姿 [pos_x, pos_y, pos_z, roll, pitch, yaw]
+        zero_pose: 零点位姿，支持 6 维欧拉角或 7 维四元数格式
         zero_hand_state: 回零时的手部状态（1-6），默认 6=open
     """
 
@@ -448,6 +450,18 @@ class PoseDeltaToReverseObservationLocalProcessorStep(ProcessorStep):
 
     _go_home_active: bool = field(default=False, init=False, repr=False)
     _within_tol_steps: int = field(default=0, init=False, repr=False)
+    _send_zero_delta_next: bool = field(default=False, init=False, repr=False)
+
+    def _get_target_rotation(self) -> Rotation:
+        """根据 zero_pose 格式返回目标旋转。"""
+        if len(self.zero_pose) == 7:
+            # 四元数格式：[x, y, z, qw, qx, qy, qz]
+            qw, qx, qy, qz = self.zero_pose[3:7]
+            return Rotation.from_quat([qx, qy, qz, qw])  # scipy 使用 xyzw 格式
+        else:
+            # 欧拉角格式：[x, y, z, roll, pitch, yaw]
+            target_rpy = np.array(self.zero_pose[3:6])
+            return Rotation.from_euler("xyz", target_rpy, degrees=False)
 
     def __call__(self, transition: EnvTransition) -> EnvTransition:
         from lerobot.processor.core import EnvTransition as ET
@@ -487,6 +501,7 @@ class PoseDeltaToReverseObservationLocalProcessorStep(ProcessorStep):
     def reset(self) -> None:
         self._go_home_active = False
         self._within_tol_steps = 0
+        self._send_zero_delta_next = False
 
     def _zero_deltas(self, action: dict) -> dict:
         if not isinstance(action, dict):
@@ -540,8 +555,7 @@ class PoseDeltaToReverseObservationLocalProcessorStep(ProcessorStep):
         current_rot = Rotation.from_quat(current_quat_xyzw)
 
         target_xyz = np.array(self.zero_pose[:3])
-        target_rpy = np.array(self.zero_pose[3:6])
-        target_rot = Rotation.from_euler("xyz", target_rpy, degrees=False)
+        target_rot = self._get_target_rotation()
 
         pos_err = float(np.linalg.norm(target_xyz - current_xyz))
         rot_err_local = current_rot.inv() * target_rot
@@ -557,6 +571,17 @@ class PoseDeltaToReverseObservationLocalProcessorStep(ProcessorStep):
         return self._within_tol_steps >= self.settle_steps
 
     def _process_action(self, action: dict, observation: dict) -> dict:
+        """计算回零时的增量动作。
+
+        输出 Local 坐标系的增量，与 EEDeltaToAbsoluteWithArmPrefix 配合使用。
+
+        为了让 EEDeltaToAbsoluteWithArmPrefix 每帧都使用当前位姿作为参考，
+        我们交替发送：
+        1. 一帧 delta=0（让 EEDeltaToAbsoluteWithArmPrefix 退出运动状态）
+        2. 一帧实际增量（触发"从静止到运动"，锁定当前位姿作为参考）
+
+        这样每次发送实际增量时，ref_rot 都是当前位姿的旋转。
+        """
         if not isinstance(action, dict) or not isinstance(observation, dict):
             return action
 
@@ -567,6 +592,24 @@ class PoseDeltaToReverseObservationLocalProcessorStep(ProcessorStep):
         ]
         if any(k not in observation for k in required_keys):
             return action
+
+        # 交替发送：先发送 zero delta，再发送实际增量
+        if self._send_zero_delta_next:
+            self._send_zero_delta_next = False
+            updated_action = dict(action)
+            updated_action.update({
+                "x_delta": 0.0,
+                "y_delta": 0.0,
+                "z_delta": 0.0,
+                "roll_delta": 0.0,
+                "pitch_delta": 0.0,
+                "yaw_delta": 0.0,
+                "hand_state": self.zero_hand_state,
+            })
+            return updated_action
+
+        # 下一帧发送 zero delta
+        self._send_zero_delta_next = True
 
         current_xyz = np.array([
             float(observation[f"{arm}_ee_pos.x"]),
@@ -582,26 +625,28 @@ class PoseDeltaToReverseObservationLocalProcessorStep(ProcessorStep):
         current_rot = Rotation.from_quat(current_quat_xyzw)
 
         target_xyz = np.array(self.zero_pose[:3])
-        target_rpy = np.array(self.zero_pose[3:6])
-        target_rot = Rotation.from_euler("xyz", target_rpy, degrees=False)
+        target_rot = self._get_target_rotation()
 
-        # 计算位置增量（Local 坐标系）
+        # 计算从当前位置到目标位置的向量（World 坐标系）
         delta_xyz_world = target_xyz - current_xyz
-        delta_xyz_local = current_rot.inv().apply(delta_xyz_world)
-        delta_xyz_local = np.clip(delta_xyz_local, -self.max_translation_delta, self.max_translation_delta)
+        delta_norm = np.linalg.norm(delta_xyz_world)
 
-        # 计算旋转增量
-        rot_err_local = current_rot.inv() * target_rot
-        try:
-            delta_rpy_deg = rot_err_local.as_euler("xyz", degrees=True)
-        except Exception:
-            rotvec = rot_err_local.as_rotvec()
-            max_rotvec = np.deg2rad(self.max_rotation_delta)
-            rotvec_norm = float(np.linalg.norm(rotvec))
-            if rotvec_norm > max_rotvec and rotvec_norm > 0.0:
-                rotvec = rotvec * (max_rotvec / rotvec_norm)
-            delta_rpy_deg = Rotation.from_rotvec(rotvec).as_euler("xyz", degrees=True)
-        delta_rpy_deg = np.clip(delta_rpy_deg, -self.max_rotation_delta, self.max_rotation_delta)
+        # 限制每步移动距离
+        if delta_norm > self.max_translation_delta:
+            delta_xyz_world = delta_xyz_world * (self.max_translation_delta / delta_norm)
+
+        # 转换到 Local 坐标系（相对于当前位姿）
+        delta_xyz_local = current_rot.inv().apply(delta_xyz_world)
+
+        # 计算旋转增量（Local 坐标系，从 current 到 target）
+        rot_err = current_rot.inv() * target_rot
+        rotvec = rot_err.as_rotvec()
+        rotvec_norm = float(np.linalg.norm(rotvec))
+        max_rotvec = np.deg2rad(self.max_rotation_delta)
+        if rotvec_norm > max_rotvec and rotvec_norm > 0.0:
+            rotvec = rotvec * (max_rotvec / rotvec_norm)
+        delta_rot = Rotation.from_rotvec(rotvec)
+        delta_rpy_deg = delta_rot.as_euler("xyz", degrees=True)
 
         updated_action = dict(action)
         updated_action.update({
