@@ -68,6 +68,7 @@ def main():
     parser.add_argument("--episode-time-s", type=float, default=3600, help="Max time per episode in seconds")
     parser.add_argument("--single-task", type=str, default=None, help="Task description for all episodes")
     parser.add_argument("--use-cameras", action="store_true", help="Enable camera recording")
+    parser.add_argument("--resume", action="store_true", help="Resume recording to existing dataset")
     args = parser.parse_args()
 
     init_logging()
@@ -219,17 +220,25 @@ def main():
     listener = None
 
     try:
-        # Create dataset
-        dataset = LeRobotDataset.create(
-            repo_id=args.repo_id,
-            fps=args.fps,
-            root=args.data_dir + args.repo_id,
-            features=combine_feature_dicts(*feature_dicts),
-            robot_type=robot.name,
-            use_videos=args.use_cameras,
-            image_writer_threads=4 if args.use_cameras else 0,
-            video_backend="pyav"
-        )
+        # Create or load dataset
+        dataset_path = args.data_dir + args.repo_id
+        if args.resume:
+            dataset = LeRobotDataset(
+                repo_id=args.repo_id,
+                root=dataset_path,
+            )
+            logging.info(f"Resumed existing dataset with {dataset.num_episodes} episodes")
+        else:
+            dataset = LeRobotDataset.create(
+                repo_id=args.repo_id,
+                fps=args.fps,
+                root=dataset_path,
+                features=combine_feature_dicts(*feature_dicts),
+                robot_type=robot.name,
+                use_videos=args.use_cameras,
+                image_writer_threads=4 if args.use_cameras else 0,
+                video_backend="pyav"
+            )
 
         # Connect robot and teleoperator
         robot.connect()
