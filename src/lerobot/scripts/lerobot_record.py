@@ -393,7 +393,9 @@ def record_loop(
         if dataset is not None:
             action_frame = build_dataset_frame(dataset.features, action_values, prefix=ACTION)
             frame = {**observation_frame, **action_frame, "task": single_task}
-            dataset.add_frame(frame)
+            # Skip validation after first frame for better performance
+            frame_index = dataset.episode_buffer["size"] if dataset.episode_buffer else 0
+            dataset.add_frame(frame, skip_validation=(frame_index > 0))
         t_write_dataset = time.perf_counter() - t0
 
         t0 = time.perf_counter()
