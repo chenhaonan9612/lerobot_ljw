@@ -36,7 +36,7 @@ from lerobot.processor.piper_processor import (
     RobotInfoProcessorStep,
 )
 from lerobot.processor.ros2_processor import EEDeltaToAbsoluteWithArmPrefix, PoseDeltaToReverseObservationLocalProcessorStep
-from lerobot.motors.miracle import MIRACLE_ZERO_POSE, MIRACLE_SPECS
+from lerobot.motors.miracle import MIRACLE_ZERO_POSE_RIGHT_4Q, MIRACLE_SPECS
 from lerobot.robots.miracle_robot_ros2.config_miracle_robot_ros2 import MiracleRobotROS2Config
 from lerobot.robots.miracle_robot_ros2.miracle_robot_ros2 import MiracleRobotROS2, get_joint_names
 from lerobot.utils.control_utils import init_keyboard_listener
@@ -141,7 +141,7 @@ def main():
                 RobotInfoProcessorStep(robot),
                 PoseDeltaToReverseObservationLocalProcessorStep(
                     teleop=gamepad,
-                    zero_pose=MIRACLE_ZERO_POSE.copy(),
+                    zero_pose=MIRACLE_ZERO_POSE_RIGHT_4Q.copy(),
                 ),
             ],
             to_transition=robot_action_observation_info_to_transition,
