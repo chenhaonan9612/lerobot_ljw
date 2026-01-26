@@ -129,6 +129,9 @@ class MiracleGamepadController(InputController):
         self.joystick.init()
         logging.info(f"Initialized gamepad: {self.joystick.get_name()}")
 
+        # 清空初始化时积累的事件，避免误触发
+        pygame.event.clear()
+
         self.running = True
 
         # Start keyboard listener for hand control
@@ -241,10 +244,11 @@ class MiracleGamepadController(InputController):
 
         speed_factor = self.speed_factors[self.speed_factor_index]
 
-        left_x = self._apply_deadzone(self._get_axis_value('left_x'))
-        left_y = self._apply_deadzone(self._get_axis_value('left_y'))
-        right_x = self._apply_deadzone(self._get_axis_value('right_x'))
-        right_y = self._apply_deadzone(self._get_axis_value('right_y'))
+        # 获取原始轴值（已在 _get_axis_value 中应用死区）
+        left_x = self._get_axis_value('left_x')
+        left_y = self._get_axis_value('left_y')
+        right_x = self._get_axis_value('right_x')
+        right_y = self._get_axis_value('right_y')
         hat = self._get_hat_value('dpad')
 
         deltas = {
@@ -346,10 +350,13 @@ class MiracleGamepadController(InputController):
 
     def get_info(self) -> dict[str, Any]:
         """Get current info from the controller."""
-        return {
+        info = {
             "movement_speed": self.movement_speeds[self.movement_speed_index],
             "go_home_triggered": self.go_home_triggered,
         }
+        # 读取后重置 go_home_triggered，避免重复触发
+        self.go_home_triggered = False
+        return info
 
     def should_intervene(self) -> bool:
         """Check if intervention is active (LB+RB pressed)."""
