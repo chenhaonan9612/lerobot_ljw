@@ -155,8 +155,13 @@ class RelativeToAbsoluteActionProcessorStep(ProcessorStep):
         device = action.device
         
         # Try to get current state from observation
-        obs = transition.get(TransitionKey.OBSERVATION, {})
+        obs = transition.get(TransitionKey.OBSERVATION)
+        if obs is None:
+            # No observation available, cannot convert relative to absolute
+            return transition
         current_state = obs.get(OBS_STATE)
+        if current_state is None:
+            return transition
         current_state = current_state.to(device)
         
         # Handle different tensor dimensions

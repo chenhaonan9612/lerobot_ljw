@@ -198,14 +198,17 @@ class DimensionSelectorProcessorStep(ProcessorStep):
                 continue
 
             if ft_type in new_features:
-                # For ACTION, typically the key is "action" (if single action) or matches part of name?
-                # In many cases features[ACTION] has key "action".
-                # If target is "action", we assume key "action".
-                
+                # Determine the feature key to look up
+                # For ACTION: key is "action"
+                # For OBSERVATION: key could be "state" or "observation.state" depending on how features are stored
                 feature_key = ft_name
-                if ft_type == PipelineFeatureType.ACTION and feature_key == "action":
-                     feature_key = "action" 
-                
+
+                # Try the short name first (e.g., "state"), then the full name (e.g., "observation.state")
+                if feature_key not in new_features[ft_type]:
+                    # Try full target name for observation features
+                    if ft_type == PipelineFeatureType.OBSERVATION:
+                        feature_key = target  # e.g., "observation.state"
+
                 if feature_key in new_features[ft_type]:
                     feature = new_features[ft_type][feature_key]
                     if len(feature.shape) > 0:
@@ -217,5 +220,6 @@ class DimensionSelectorProcessorStep(ProcessorStep):
                         new_features[ft_type][feature_key] = PolicyFeature(
                             type=feature.type, shape=new_shape
                         )
+        return new_features
 
 

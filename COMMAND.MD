@@ -29,7 +29,7 @@ python examples/gamepad_to_miracle/record.py --arm right_arm --control-mode pose
 CUDA_VISIBLE_DEVICES=4,5,6,7 \
 accelerate launch \
  --multi_gpu \
- --num_processes=4 \
+ --num_processes=8 \
  $(which lerobot-train) \
  --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled \
  --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \
@@ -54,6 +54,32 @@ accelerate launch \
  --save_freq=4000 \
  --use_pretrained_processor=false
 
+CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
+accelerate launch \
+ --multi_gpu \
+ --num_processes=8 \
+ $(which lerobot-train) \
+ --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled \
+ --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \
+ --policy.type=pi05 \
+ --output_dir=./outputs/pi05_piper_new \
+ --job_name=pi05_piper_pick_water \
+ --resume=false \
+ --policy.repo_id=lerobot/pi05_base \
+ --policy.train_expert_only=true \
+ --policy.freeze_vision_encoder=false \
+ --policy.pretrained_path=lerobot/pi05_base \
+ --policy.compile_model=false \
+ --policy.gradient_checkpointing=true \
+ --wandb.enable=true \
+ --wandb.project=lerobot \
+ --policy.dtype=bfloat16 \
+ --steps=25000 \
+ --policy.device=cuda \
+ --batch_size=20 \
+ --save_freq=5000 \
+ --use_pretrained_processor=false
+
 # 计算经过 DataProcessPipeline 后的数据的 norm_stats
 
 python src/lerobot/scripts/compute_norm_stats_without_image.py\
@@ -69,20 +95,22 @@ python src/lerobot/scripts/compute_norm_stats_without_image.py\
 
 # policy server
 
-python -m lerobot.async_inference.policy_server \
+CUDA_VISIBLE_DEVICES=7 python -m lerobot.async_inference.policy_server \
  --host=0.0.0.0 \
  --port=8013 \
  --fps=30
 
 # robot client
 
+wrist: {type: intelrealsense, serial_number_or_name: 418222063022, width: 640, height: 480, fps: 30}}
+
 python -m lerobot.async_inference.robot_client \
  --robot.type=piper_follower \
- --robot.cameras="{ front: {type: opencv, index_or_path: /dev/video9, width: 640, height: 480, fps: 30},wrist: {type: intelrealsense, serial_number_or_name: 418222063022, width: 640, height: 480, fps: 30}}" \
+ --robot.cameras="{ front: {type: opencv, index_or_path: /dev/video8, width: 640, height: 480, fps: 30},wrist: {type: opencv, index_or_path: /dev/video6, width: 640, height: 480, fps: 30}}" \
  --task="Pick a bottle of CocaCola." \
  --server_address=111.2.199.31:2313 \
  --policy_type=pi05 \
- --pretrained_name_or_path=/home/lijiawei/VLA_PROJECTS/lerobotpiper/outputs/pi05_training_pick_bottle/checkpoints/020000/pretrained_model \
+ --pretrained_name_or_path=/home/lijiawei/VLA_PROJECTS/lerobotpiper/outputs/pi05_piper_new/checkpoints/025000/pretrained_model \
  --policy_device=cuda \
  --actions_per_chunk=50 \
  --chunk_size_threshold=0.5 \
