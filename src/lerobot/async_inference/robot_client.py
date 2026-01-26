@@ -137,6 +137,10 @@ class RobotClient:
         self.must_go = threading.Event()
         self.must_go.set()  # Initially set - observations qualify for direct processing
 
+        # Store latest observation state for relative-to-absolute action conversion
+        self.latest_obs_state: torch.Tensor | None = None
+        self.latest_obs_state_lock = threading.Lock()
+
     @property
     def running(self):
         return not self.shutdown_event.is_set()
@@ -364,8 +368,24 @@ class RobotClient:
             timed_action = self.action_queue.get_nowait()
         get_end = time.perf_counter() - get_start
 
+        # Convert relative action to absolute action using current observation state
+        action_tensor = timed_action.get_action()
+        with self.latest_obs_state_lock:
+            if self.latest_obs_state is not None:
+                # Ensure dimensions match: action may have more dims than state
+                state = self.latest_obs_state
+                action_dim = action_tensor.shape[-1]
+                state_dim = state.shape[-1]
+                if action_dim <= state_dim:
+                    # Add state to relative action to get absolute action
+                    action_tensor = action_tensor + state[:action_dim]
+                else:
+                    self.logger.warning(
+                        f"Action dim ({action_dim}) > state dim ({state_dim}), skipping relative-to-absolute conversion"
+                    )
+
         _performed_action = self.robot.send_action(
-            self._action_tensor_to_action_dict(timed_action.get_action())
+            self._action_tensor_to_action_dict(action_tensor)
         )
         with self.latest_action_lock:
             self.latest_action = timed_action.get_timestep()
@@ -398,6 +418,15 @@ class RobotClient:
 
             raw_observation: RawObservation = self.robot.get_observation()
             raw_observation["task"] = task
+
+            # Save current state for relative-to-absolute action conversion
+            if "observation.state" in raw_observation:
+                state = raw_observation["observation.state"]
+                with self.latest_obs_state_lock:
+                    if isinstance(state, torch.Tensor):
+                        self.latest_obs_state = state.clone()
+                    else:
+                        self.latest_obs_state = torch.tensor(state, dtype=torch.float32)
 
             with self.latest_action_lock:
                 latest_action = self.latest_action

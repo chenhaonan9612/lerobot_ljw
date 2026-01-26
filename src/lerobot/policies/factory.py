@@ -26,7 +26,7 @@ import torch
 from typing_extensions import Unpack
 
 from lerobot.configs.policies import PreTrainedConfig
-from lerobot.configs.types import FeatureType
+from lerobot.configs.types import FeatureType, PipelineFeatureType, PolicyFeature
 from lerobot.datasets.lerobot_dataset import LeRobotDatasetMetadata
 from lerobot.datasets.utils import dataset_to_policy_features
 from lerobot.envs.configs import EnvConfig
@@ -477,6 +477,67 @@ def make_pre_post_processors(
     return processors
 
 
+def _apply_policy_feature_transform(
+    cfg: PreTrainedConfig,
+    features: dict[str, PolicyFeature],
+    ds_meta: LeRobotDatasetMetadata | None = None,
+) -> dict[str, PolicyFeature]:
+    """
+    Apply policy-specific preprocessor transforms to update feature shapes.
+
+    This function uses the policy's preprocessor pipeline to transform feature
+    definitions, ensuring that shapes reflect the actual dimensions after
+    preprocessing steps like DimensionSelector.
+
+    Args:
+        cfg: The policy configuration.
+        features: Original features from dataset or environment.
+        ds_meta: Dataset metadata for stats (optional).
+
+    Returns:
+        Updated features with transformed shapes.
+    """
+    # Only apply for policies that have dimension-changing preprocessors
+    if cfg.type not in ["pi05", "pi0"]:
+        return features
+
+    try:
+        # Get the preprocessor pipeline
+        dataset_stats = ds_meta.stats if ds_meta is not None else None
+        preprocessor, _ = _make_processors_from_policy_config(cfg, dataset_stats)
+
+        # Convert features to pipeline format: {PipelineFeatureType: {key: PolicyFeature}}
+        initial_features = {
+            PipelineFeatureType.ACTION: {},
+            PipelineFeatureType.OBSERVATION: {},
+        }
+        for key, ft in features.items():
+            if ft.type == FeatureType.ACTION:
+                initial_features[PipelineFeatureType.ACTION][key] = ft
+            else:
+                initial_features[PipelineFeatureType.OBSERVATION][key] = ft
+
+        # Apply transform_features through the pipeline
+        transformed = preprocessor.transform_features(initial_features)
+
+        # Convert back to flat features dict
+        new_features = {}
+        for ptype, feats in transformed.items():
+            for key, ft in feats.items():
+                new_features[key] = ft
+
+        logging.info(f"Applied {cfg.type} preprocessor feature transform:")
+        for key in new_features:
+            if key in features and features[key].shape != new_features[key].shape:
+                logging.info(f"  {key}: {features[key].shape} -> {new_features[key].shape}")
+
+        return new_features
+
+    except Exception as e:
+        logging.warning(f"Failed to apply policy feature transform for {cfg.type}: {e}")
+        return features
+
+
 def make_policy(
     cfg: PreTrainedConfig,
     ds_meta: LeRobotDatasetMetadata | None = None,
@@ -540,6 +601,10 @@ def make_policy(
         if env_cfg is None:
             raise ValueError("env_cfg cannot be None when ds_meta is not provided")
         features = env_to_policy_features(env_cfg)
+
+    # Apply policy-specific preprocessor transform to update feature shapes
+    # This ensures features reflect the actual dimensions after preprocessing (e.g., DimensionSelector)
+    features = _apply_policy_feature_transform(cfg, features, ds_meta)
 
     cfg.output_features = {key: ft for key, ft in features.items() if ft.type is FeatureType.ACTION}
     if not cfg.input_features:
