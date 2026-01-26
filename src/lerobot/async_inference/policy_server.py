@@ -61,6 +61,8 @@ from .helpers import (
     observations_similar,
     raw_observation_to_observation,
 )
+from lerobot.processor.converters import create_transition
+from lerobot.processor.core import TransitionKey
 
 
 class PolicyServer(services_pb2_grpc.AsyncInferenceServicer):
@@ -341,7 +343,8 @@ class PolicyServer(services_pb2_grpc.AsyncInferenceServicer):
         """
         """1. Prepare observation"""
         start_prepare = time.perf_counter()
-        observation: Observation = raw_observation_to_observation(
+        # Convert raw observation to LeRobot format (unnormalized)
+        raw_observation: Observation = raw_observation_to_observation(
             observation_t.get_observation(),
             self.lerobot_features,
             self.policy_image_features,
@@ -350,31 +353,37 @@ class PolicyServer(services_pb2_grpc.AsyncInferenceServicer):
 
         """2. Apply preprocessor"""
         start_preprocess = time.perf_counter()
-        observation = self.preprocessor(observation)
+        # preprocessor normalizes the observation - keep raw_observation for postprocessor
+        preprocessed_observation = self.preprocessor(raw_observation)
         self.last_processed_obs: TimedObservation = observation_t
         preprocessing_time = time.perf_counter() - start_preprocess
 
         """3. Get action chunk"""
         start_inference = time.perf_counter()
-        action_tensor = self._get_action_chunk(observation)
+        action_tensor = self._get_action_chunk(preprocessed_observation)
         inference_time = time.perf_counter() - start_inference
         self.logger.info(
             f"Preprocessing and inference took {inference_time:.4f}s, action shape: {action_tensor.shape}"
         )
 
         """4. Apply postprocessor"""
-        # Apply postprocessor (handles unnormalization and device movement)
+        # Apply postprocessor (handles unnormalization, relative-to-absolute conversion, device movement)
         # Postprocessor expects (B, action_dim) per action, but we have (B, chunk_size, action_dim)
         # So we process each action in the chunk individually
+        # IMPORTANT: Pass observation to postprocessor for RelativeToAbsoluteActionProcessorStep
         start_postprocess = time.perf_counter()
         _, chunk_size, _ = action_tensor.shape
 
-        # Process each action in the chunk
+        # Process each action in the chunk with observation context
         processed_actions = []
         for i in range(chunk_size):
             # Extract action at timestep i: (B, action_dim)
             single_action = action_tensor[:, i, :]
-            processed_action = self.postprocessor(single_action)
+            # Create transition with both action and RAW (unnormalized) observation for processors that need state
+            # (e.g., RelativeToAbsoluteActionProcessorStep needs unnormalized observation.state)
+            transition = create_transition(action=single_action, observation=raw_observation)
+            processed_transition = self.postprocessor._forward(transition)
+            processed_action = processed_transition[TransitionKey.ACTION]
             processed_actions.append(processed_action)
 
         # Stack back to (B, chunk_size, action_dim), then remove batch dim
