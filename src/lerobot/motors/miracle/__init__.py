@@ -17,7 +17,7 @@
 from enum import IntEnum
 
 from .miracle import MiracleMotorsBus
-from .tables import MIRACLE_SPECS, MOTOR_NAMES, get_joint_names, get_hand_joint_names, MIRACLE_ZERO_POSE, MIRACLE_ZERO_POSE_RIGHT_4Q, MIRACLE_ZERO_POSE_LEFT_4Q
+from .tables import MIRACLE_SPECS, MOTOR_NAMES, get_joint_names, get_hand_joint_names, MIRACLE_ZERO_POSE, MIRACLE_ZERO_POSE_RIGHT_4Q, MIRACLE_ZERO_POSE_LEFT_4Q,MIRACLE_SUCCESS_POSE_RIGHT_4Q,MIRACLE_SUCCESS_POSE_LEFT_4Q
 from .ros2_topic_manager import ROS2TopicManager
 from .ros2_direct_manager import ROS2DirectManager
 
@@ -53,6 +53,8 @@ __all__ = [
     "GRASP_TYPE_NAMES",
     "MIRACLE_ZERO_POSE_RIGHT_4Q",
     "MIRACLE_ZERO_POSE_LEFT_4Q",
+    "MIRACLE_SUCCESS_POSE_RIGHT_4Q",
+    "MIRACLE_SUCCESS_POSE_LEFT_4Q",
     "ROS2TopicManager",
     "ROS2DirectManager",
 ]
