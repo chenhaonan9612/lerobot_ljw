@@ -17,7 +17,7 @@ new_teleoperate_test2.py pattern.
    $ source ~/ros2_ws/install/setup.bash  # 如果有自定义消息包
 
 2. 运行 bridge:
-   $ python3 ros2_topic_bridge.py --arm right_arm
+   $ python3 /home/ljw/projects/lerobotpiper/src/lerobot/motors/miracle/ros2_topic_bridge.py --arm right_arm
 
 3. 通过 stdin 发送 JSON 命令 (每行一个):
 

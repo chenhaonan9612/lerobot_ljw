@@ -16,7 +16,7 @@ import numpy as np
 
 from lerobot.cameras.utils import make_cameras_from_configs
 from lerobot.motors import Motor, MotorNormMode
-from lerobot.motors.miracle import MiracleMotorsBus, MIRACLE_SPECS, get_joint_names, get_hand_joint_names, MIRACLE_ZERO_POSE_RIGHT_4Q,MIRACLE_ZERO_POSE_LEFT_4Q
+from lerobot.motors.miracle import MiracleMotorsBus, MIRACLE_SPECS, get_joint_names, get_hand_joint_names, MIRACLE_ZERO_POSE_RIGHT_4Q,MIRACLE_ZERO_POSE_LEFT_4Q,MIRACLE_SUCCESS_POSE_RIGHT_4Q,MIRACLE_SUCCESS_POSE_LEFT_4Q
 from lerobot.utils.errors import DeviceAlreadyConnectedError, DeviceNotConnectedError
 
 from ..robot import Robot
@@ -365,9 +365,28 @@ class MiracleRobotROS2(Robot):
 
         logger.info(f"{self} moved to zero position.")
 
+    def go_to_success(self) -> None:
+        """Move robot to success position."""
+        if not self.is_connected:
+            raise DeviceNotConnectedError(f"{self} is not connected.")
+
+        # MIRACLE_SUCCESS_POSE: [x, y, z, qx, qy, qz, qw]
+
+        for arm in self.arms:
+            temp = MIRACLE_SUCCESS_POSE_RIGHT_4Q if arm == "right_arm" else MIRACLE_SUCCESS_POSE_LEFT_4Q
+            success_pose = np.array(temp[:7], dtype=np.float32)
+            logger.info(f"{self} go_to_success: arm={arm}, success_pose={success_pose}")
+            self.buses[arm].pose_write(success_pose)
+
+        logger.info(f"{self} moved to success position.")
+
     def process_info_before_action(self, info: dict[str, Any] | None) -> None:
         """处理 pipeline 传递的 info，配置机器人参数"""
         if info is None:
             return
 
-        #go home的逻辑交给ProcessorStep处理。
+        # 按B键直接执行go_to_zero
+        if info.get("go_home_triggered", False):
+            logger.info("go_home_triggered detected, calling go_to_success()")
+            self.go_to_success()
+            info["go_home_triggered"] = False
