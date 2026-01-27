@@ -171,6 +171,18 @@ class RobotClient:
             self.logger.error(f"Failed to connect to policy server: {e}")
             return False
 
+    def update_instruction(self, new_instruction: str):
+        """Update task instruction without reloading the model"""
+        try:
+            instruction_bytes = pickle.dumps(new_instruction)
+            instruction_update = services_pb2.InstructionUpdate(data=instruction_bytes)
+            self.stub.UpdateInstruction(instruction_update)
+            self.logger.info(f"Updated instruction: {new_instruction}")
+            return True
+        except grpc.RpcError as e:
+            self.logger.error(f"Failed to update instruction: {e}")
+            return False
+
     def stop(self):
         """Stop the robot client"""
         self.shutdown_event.set()
@@ -469,6 +481,34 @@ class RobotClient:
 
         return _captured_observation, _performed_action
 
+@draccus.wrap()
+def async_client_with_dynamic_instruction(cfg: RobotClientConfig):
+    """Client with dynamic instruction updates without reloading model.
+    User can input new instructions interactively."""
+    if cfg.robot.type not in SUPPORTED_ROBOTS:
+        raise ValueError(f"Robot {cfg.robot.type} not yet supported!")
+
+    client = RobotClient(cfg)
+
+    if client.start():
+        action_receiver_thread = threading.Thread(target=client.receive_actions, daemon=True)
+        action_receiver_thread.start()
+
+        try:
+            while True:
+                instruction = input("\nEnter instruction (or 'exit' to quit): ").strip()
+                if instruction.lower() == 'exit':
+                    break
+
+                client.update_instruction(instruction)
+                input("Press Enter when task is done to input next instruction...")
+
+        finally:
+            client.stop()
+            action_receiver_thread.join()
+            if cfg.debug_visualize_queue_size:
+                visualize_action_queue_size(client.action_queue_size)
+
 
 @draccus.wrap()
 def async_client(cfg: RobotClientConfig):
@@ -501,4 +541,5 @@ def async_client(cfg: RobotClientConfig):
 
 
 if __name__ == "__main__":
-    async_client()  # run the client
+    # async_client()  # run the client
+    async_client_with_dynamic_instruction()

@@ -91,6 +91,7 @@ class PolicyServer(services_pb2_grpc.AsyncInferenceServicer):
         self.policy = None
         self.preprocessor: PolicyProcessorPipeline[dict[str, Any], dict[str, Any]] | None = None
         self.postprocessor: PolicyProcessorPipeline[PolicyAction, PolicyAction] | None = None
+        self.current_instruction = None
 
     @property
     def running(self):
@@ -172,6 +173,16 @@ class PolicyServer(services_pb2_grpc.AsyncInferenceServicer):
 
         self.logger.info(f"Time taken to put policy on {self.device}: {end - start:.4f} seconds")
 
+        return services_pb2.Empty()
+
+    def UpdateInstruction(self, request, context):  # noqa: N802
+        """Update task instruction without reloading the model"""
+        if not self.running:
+            self.logger.warning("Server is not running. Ignoring instruction update.")
+            return services_pb2.Empty()
+
+        self.current_instruction = pickle.loads(request.data)  # nosec
+        self.logger.info(f"Updated instruction: {self.current_instruction}")
         return services_pb2.Empty()
 
     def SendObservations(self, request_iterator, context):  # noqa: N802
@@ -344,8 +355,11 @@ class PolicyServer(services_pb2_grpc.AsyncInferenceServicer):
         """1. Prepare observation"""
         start_prepare = time.perf_counter()
         # Convert raw observation to LeRobot format (unnormalized)
+        obs_dict = observation_t.get_observation()
+        if self.current_instruction is not None:
+            obs_dict["task"] = self.current_instruction
         raw_observation: Observation = raw_observation_to_observation(
-            observation_t.get_observation(),
+            obs_dict,
             self.lerobot_features,
             self.policy_image_features,
         )
