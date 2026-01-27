@@ -22,9 +22,9 @@ creating a new dataset with selected dimensions for specified features.
 
 Example:
     python examples/dataset/convert_dataset_dimension.py \
-        --source-path /path/to/source/dataset \
-        --output-path /path/to/output/dataset \
-        --repo-id user/new_dataset_name \
+        --source-path /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \
+        --output-path /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_DIMENTION_SELECTED \
+        --repo-id tianqirobotic/Pick_Water_V1_Labled_DIMENTION_SELECTED \
         --targets '{"action": {"start_dim": 7, "end_dim": null}, "observation.state": {"start_dim": 0, "end_dim": 7}}'
 
 Usage:
@@ -120,6 +120,7 @@ def convert_dataset_dimension(
     output_path: str | Path,
     repo_id: str,
     targets: dict[str, dict[str, int | None]],
+    force: bool = False,
 ) -> LeRobotDataset:
     """Convert a LeRobotDataset by applying dimension selection to specified features.
 
@@ -133,12 +134,24 @@ def convert_dataset_dimension(
         targets: Dict mapping feature names to dimension selection config
                  Example: {"action": {"start_dim": 7, "end_dim": None},
                           "observation.state": {"start_dim": 0, "end_dim": 7}}
+        force: If True, overwrite existing output directory
 
     Returns:
         The newly created LeRobotDataset
     """
     source_path = Path(source_path)
     output_path = Path(output_path)
+
+    # Handle existing output directory
+    if output_path.exists():
+        if force:
+            logger.info(f"Removing existing output directory: {output_path}")
+            shutil.rmtree(output_path)
+        else:
+            raise FileExistsError(
+                f"Output directory already exists: {output_path}. "
+                "Use --force to overwrite."
+            )
 
     logger.info(f"Loading source dataset from {source_path}")
     src_dataset = LeRobotDataset(
@@ -177,7 +190,6 @@ def convert_dataset_dimension(
 
     # Create destination metadata
     logger.info(f"Creating new dataset at {output_path}")
-    output_path.mkdir(parents=True, exist_ok=True)
 
     dst_meta = LeRobotDatasetMetadata.create(
         repo_id=repo_id,
@@ -402,6 +414,11 @@ def main():
         help='JSON string specifying dimension selection targets. '
              'Example: \'{"action": {"start_dim": 7, "end_dim": null}, "observation.state": {"start_dim": 0, "end_dim": 7}}\'',
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Overwrite the output directory if it already exists",
+    )
 
     args = parser.parse_args()
 
@@ -416,6 +433,7 @@ def main():
         output_path=args.output_path,
         repo_id=args.repo_id,
         targets=targets,
+        force=args.force,
     )
 
     print(f"\nConversion complete!")
