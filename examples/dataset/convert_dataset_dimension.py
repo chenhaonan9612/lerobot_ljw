@@ -20,17 +20,24 @@ Dataset dimension selection converter script.
 This script applies DimensionSelectorProcessorStep transformation to a LeRobotDataset,
 creating a new dataset with selected dimensions for specified features.
 
+NOTE: This is a simplified wrapper around the generic convert_dataset_with_processors.py script.
+For more complex transformations or chaining multiple processors, use convert_dataset_with_processors.py
+with a Python config file.
+
 Example:
-    python examples/dataset/convert_dataset_dimension.py \
-        --source-path /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \
-        --output-path /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_DIMENTION_SELECTED \
-        --repo-id tianqirobotic/Pick_Water_V1_Labled_DIMENTION_SELECTED \
+    python examples/dataset/convert_dataset_dimension.py \\
+        --source-path /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \\
+        --output-path /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_DIMENTION_SELECTED \\
+        --repo-id tianqirobotic/Pick_Water_V1_Labled_DIMENTION_SELECTED \\
         --targets '{"action": {"start_dim": 7, "end_dim": null}, "observation.state": {"start_dim": 0, "end_dim": 7}}'
 
 Usage:
     The script performs the following transformation:
     - action: selects dimensions from start_dim to end_dim (e.g., [7:] means from dim 7 to the end)
     - observation.state: selects dimensions from start_dim to end_dim (e.g., [0:7] means first 7 dims)
+
+For more advanced usage with multiple processors, see:
+    python examples/dataset/convert_dataset_with_processors.py --help
 """
 
 import argparse
