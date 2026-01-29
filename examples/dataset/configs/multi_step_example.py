@@ -1,0 +1,54 @@
+"""
+Example configuration for multi-step pipeline.
+
+This config demonstrates chaining multiple processors:
+1. Rename observations
+2. Select dimensions
+3. Remove unwanted features
+
+Usage:
+    python examples/dataset/convert_dataset_with_processors.py \
+        --source-path /path/to/source/dataset \
+        --output-path /path/to/output/dataset \
+        --repo-id user/new_dataset_name \
+        --config examples/dataset/configs/multi_step_example.py
+"""
+
+from lerobot.processor import (
+    DimensionSelectorProcessorStep,
+    RenameObservationsProcessorStep,
+    AbsoluteToRelativeActionProcessorStep,
+)
+
+# Action chunk size for statistics computation
+# When > 1, action stats are computed on action chunks where each action
+# in the chunk is relative to the first frame's observation.state.
+# This matches PI05 training behavior (PI05 uses chunk_size=50).
+# Set to 1 for standard frame-by-frame statistics.
+ACTION_CHUNK = 50
+
+# Required: List of processor step instances (executed in order)
+PROCESSORS = [
+    # Step 1: Rename observation keys
+    # RenameObservationsProcessorStep(
+    #     rename_map={
+    #         # "observation.old_name": "observation.new_name",
+    #     }
+    # ),
+    # Step 2: Select specific dimensions
+    # DimensionSelectorProcessorStep(
+    #     targets={
+    #         "action": {"start_dim": 7, "end_dim": None},
+    #         "observation.state": {"start_dim": 0, "end_dim": 7},
+    #     }
+    # ),
+    AbsoluteToRelativeActionProcessorStep()
+]
+
+# Optional: Features to remove from the output dataset
+FEATURES_TO_REMOVE = [
+    # "observation.unused_feature",
+]
+
+# Optional: Additional feature modifications
+FEATURE_MODIFICATIONS = {}
