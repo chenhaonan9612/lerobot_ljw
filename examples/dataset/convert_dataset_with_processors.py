@@ -107,7 +107,6 @@ def load_config(config_path: Path) -> dict[str, Any]:
         "processors": getattr(module, "PROCESSORS", []),
         "feature_modifications": getattr(module, "FEATURE_MODIFICATIONS", {}),
         "features_to_remove": getattr(module, "FEATURES_TO_REMOVE", []),
-        "action_chunk": getattr(module, "ACTION_CHUNK", 1),
     }
 
     _validate_config(config)
@@ -398,24 +397,13 @@ def compute_transformed_stats(
     output_path: Path,
     output_features: dict[str, dict],
     source_stats: dict[str, dict] | None = None,
-    action_chunk: int = 1,
-    source_path: Path | None = None,
-    pipeline: "DataProcessorPipeline | None" = None,
 ) -> dict[str, dict]:
     """Compute statistics for transformed features.
-
-    When action_chunk > 1, computes statistics for action chunks where each
-    action in the chunk is relative to the first frame's observation.state.
-    This matches PI05 training behavior.
 
     Args:
         output_path: Path to output dataset
         output_features: Output feature schema
         source_stats: Statistics from source dataset (to copy unchanged features)
-        action_chunk: Number of consecutive action frames to use for statistics.
-                     When > 1, action stats are computed on action chunks.
-        source_path: Path to source dataset (required when action_chunk > 1)
-        pipeline: Processor pipeline for computing delta actions (required when action_chunk > 1)
 
     Returns:
         Statistics dict for all features
@@ -435,39 +423,17 @@ def compute_transformed_stats(
     data_dir = output_path / DATA_DIR
     parquet_files = sorted(data_dir.glob("*/*.parquet"))
 
-    if action_chunk > 1 and "action" in recompute_features:
-        # Load source data for action chunk processing
-        # We need original absolute actions and states to compute proper delta chunks
-        if source_path is None or pipeline is None:
-            raise ValueError("source_path and pipeline are required when action_chunk > 1")
-
-        logger.info(f"Computing action statistics with action_chunk={action_chunk}")
-        source_data_dir = source_path / DATA_DIR
-        source_parquet_files = sorted(source_data_dir.glob("*/*.parquet"))
-        source_dfs = [pd.read_parquet(pq_path) for pq_path in source_parquet_files]
-
-        # Also load transformed data for non-action features
-        transformed_dfs = [pd.read_parquet(pq_path) for pq_path in parquet_files]
-
-        if source_dfs and transformed_dfs:
-            source_data = pd.concat(source_dfs, ignore_index=True)
-            transformed_data = pd.concat(transformed_dfs, ignore_index=True)
-            _compute_action_chunk_stats(
-                source_data, transformed_data, running_stats, recompute_features,
-                action_chunk, pipeline
-            )
-    else:
-        # Standard frame-by-frame statistics computation
-        for pq_path in tqdm(parquet_files, desc="Computing statistics"):
-            df = pd.read_parquet(pq_path)
-            for key in recompute_features:
-                if key in df.columns:
-                    try:
-                        values = np.array([np.array(v) for v in df[key]])
-                        if values.size > 0:
-                            running_stats[key].update(values)
-                    except (TypeError, ValueError):
-                        pass
+    # Standard frame-by-frame statistics computation
+    for pq_path in tqdm(parquet_files, desc="Computing statistics"):
+        df = pd.read_parquet(pq_path)
+        for key in recompute_features:
+            if key in df.columns:
+                try:
+                    values = np.array([np.array(v) for v in df[key]])
+                    if values.size > 0:
+                        running_stats[key].update(values)
+                except (TypeError, ValueError):
+                    pass
 
     # Build stats dict - start with recomputed stats
     new_stats = {}
@@ -495,114 +461,6 @@ def compute_transformed_stats(
                 new_stats[key] = source_stats[key].copy()
 
     return new_stats
-
-
-def _compute_action_chunk_stats(
-    source_data: pd.DataFrame,
-    transformed_data: pd.DataFrame,
-    running_stats: dict,
-    recompute_features: list[str],
-    action_chunk: int,
-    pipeline: "DataProcessorPipeline",
-) -> None:
-    """Compute statistics with action chunk support.
-
-    For action features, fetches action_chunk consecutive frames from source data,
-    then computes delta actions relative to the first frame's observation.state
-    using the processor pipeline.
-
-    Args:
-        source_data: Combined DataFrame with original source data (absolute actions)
-        transformed_data: Combined DataFrame with transformed data (for non-action features)
-        running_stats: Dict of RunningQuantileStats to update
-        recompute_features: List of features to compute stats for
-        action_chunk: Number of consecutive action frames
-        pipeline: Processor pipeline for computing delta actions
-    """
-    from lerobot.processor.converters import batch_to_transition, transition_to_batch
-    from lerobot.processor.core import TransitionKey
-    from lerobot.utils.constants import OBS_STATE
-
-    # Group by episode
-    source_episodes = source_data.groupby("episode_index")
-    transformed_episodes = transformed_data.groupby("episode_index")
-
-    for ep_idx, src_ep_data in tqdm(source_episodes, desc="Computing action chunk stats"):
-        src_ep_data = src_ep_data.sort_values("frame_index").reset_index(drop=True)
-        ep_len = len(src_ep_data)
-
-        # Get transformed episode data for non-action features
-        if ep_idx in transformed_episodes.groups:
-            trans_ep_data = transformed_episodes.get_group(ep_idx)
-            trans_ep_data = trans_ep_data.sort_values("frame_index").reset_index(drop=True)
-
-            # Process non-action features from transformed data
-            for key in recompute_features:
-                if key == "action":
-                    continue
-                if key in trans_ep_data.columns:
-                    try:
-                        values = np.array([np.array(v) for v in trans_ep_data[key]])
-                        if values.size > 0:
-                            running_stats[key].update(values)
-                    except (TypeError, ValueError):
-                        pass
-
-        # Process action with action_chunk using source data
-        if "action" not in src_ep_data.columns or OBS_STATE not in src_ep_data.columns:
-            continue
-
-        # For each frame, get action_chunk consecutive actions and compute delta
-        # relative to the current frame's observation.state
-        for i in range(ep_len):
-            try:
-                # Get current frame's observation.state
-                current_state = np.array(src_ep_data.iloc[i][OBS_STATE])
-
-                # Collect action_chunk consecutive absolute actions
-                action_chunk_data = []
-                for j in range(action_chunk):
-                    if i + j >= ep_len:
-                        break
-                    action = np.array(src_ep_data.iloc[i + j]["action"])
-                    action_chunk_data.append(action)
-
-                if not action_chunk_data:
-                    continue
-
-                # Stack actions into (chunk_size, action_dim)
-                actions_array = np.stack(action_chunk_data, axis=0)
-
-                # Build transition with chunked actions for processor
-                # action shape: (1, chunk_size, action_dim)
-                # state shape: (1, action_dim)
-                tensor_action = torch.from_numpy(actions_array).unsqueeze(0).float()
-                tensor_state = torch.from_numpy(current_state).unsqueeze(0).float()
-
-                # Create transition dict
-                frame_dict = {
-                    "action": tensor_action,
-                    OBS_STATE: tensor_state,
-                }
-
-                # Apply pipeline to compute delta actions
-                transition = batch_to_transition(frame_dict)
-                transformed_transition = pipeline._forward(transition)
-                result = transition_to_batch(transformed_transition)
-
-                # Get delta actions and update stats
-                delta_actions = result.get("action")
-                if delta_actions is not None:
-                    if isinstance(delta_actions, torch.Tensor):
-                        delta_actions = delta_actions.numpy()
-                    # Remove batch dimension: (1, chunk_size, action_dim) -> (chunk_size, action_dim)
-                    if delta_actions.ndim == 3:
-                        delta_actions = delta_actions.squeeze(0)
-                    running_stats["action"].update(delta_actions)
-
-            except (TypeError, ValueError, KeyError) as e:
-                logger.debug(f"Skipping frame {i} in episode {ep_idx}: {e}")
-                continue
 
 
 def _to_serializable(value: Any) -> Any:
@@ -709,11 +567,7 @@ def convert_dataset_with_processors(
 
     # Compute and write statistics
     logger.info("Computing statistics for transformed features...")
-    action_chunk = config.get("action_chunk", 1)
-    new_stats = compute_transformed_stats(
-        output_path, output_features, src_dataset.meta.stats, action_chunk,
-        source_path=source_path, pipeline=pipeline
-    )
+    new_stats = compute_transformed_stats(output_path, output_features, src_dataset.meta.stats)
     write_stats(new_stats, output_path)
 
     # Create and return the new dataset
@@ -1016,22 +870,12 @@ def main():
         action="store_true",
         help="Overwrite the output directory if it already exists",
     )
-    parser.add_argument(
-        "--action-chunk",
-        type=int,
-        default=None,
-        help="Action chunk size for statistics computation (overrides config file)",
-    )
 
     args = parser.parse_args()
 
     # Load config
     logger.info(f"Loading config from {args.config}")
     config = load_config(Path(args.config))
-
-    # Override action_chunk from CLI if provided
-    if args.action_chunk is not None:
-        config["action_chunk"] = args.action_chunk
 
     # Convert dataset
     new_dataset = convert_dataset_with_processors(

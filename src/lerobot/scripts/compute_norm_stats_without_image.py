@@ -4,25 +4,21 @@ Compute normalization statistics using the PI05 processor pipeline (without imag
 
 This script computes normalization statistics for a dataset using the same
 processor pipeline that will be used during training, but only for action and state
-features (no image or video statistics). This ensures that:
-1. Dimension selection is applied correctly (e.g., action[7:], state[:7])
-2. Absolute to relative action conversion is applied
-3. Stats are computed on the correctly preprocessed data
-4. Only vector features (action, state) are processed
+features (no image or video statistics).
 
 Usage:
     python src/lerobot/scripts/compute_norm_stats_without_image.py \
         --policy.type=pi05 \
         --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled \
-        --dataset.root=/path/to/dataset \
+        --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \
         --policy.repo_id=lerobot/pi05_base \
-        --output_dir=/path/to/output
+        --output_dir=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled
 """
 
 import json
 import logging
+import os
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import torch
@@ -30,72 +26,70 @@ import tqdm
 
 from lerobot.configs import parser
 from lerobot.configs.train import TrainPipelineConfig
-from lerobot.datasets.compute_stats import (
-    aggregate_stats,
-    get_feature_stats,
-)
+from lerobot.datasets.compute_stats import aggregate_stats, get_feature_stats
 from lerobot.datasets.factory import make_dataset
 from lerobot.policies.factory import make_pre_post_processors
 from lerobot.processor import (
     AddBatchDimensionProcessorStep,
-    TokenizerProcessorStep,
     NormalizerProcessorStep,
-    UnnormalizerProcessorStep,
     ProcessorStep,
+    TokenizerProcessorStep,
     TransitionKey,
+    UnnormalizerProcessorStep,
 )
 from lerobot.processor.converters import batch_to_transition
-from lerobot.utils.constants import OBS_STATE, OBS_IMAGE
-from lerobot.utils.utils import init_logging
 from lerobot.processor.core import EnvTransition
+from lerobot.utils.constants import OBS_STATE
+from lerobot.utils.utils import init_logging
+
+# Keys to exclude from stats computation
+EXCLUDED_KEYS = {"timestamp", "frame_index", "episode_index", "task_index", "index", "task"}
+
 
 def is_image_key(key: str) -> bool:
     """Check if a feature key corresponds to image/video data."""
     return "image" in key.lower() or "video" in key.lower()
 
 
+def safe_to_numpy(data) -> np.ndarray | None:
+    """Safely convert tensor data to numpy array."""
+    try:
+        if isinstance(data, torch.Tensor):
+            return np.array([data.item()]) if data.numel() == 1 else data.cpu().float().numpy()
+        if isinstance(data, (int, float)):
+            return np.array([data])
+        if isinstance(data, np.ndarray):
+            return data.astype(np.float32)
+    except Exception:
+        pass
+    return None
+
+
+def to_tensor(value):
+    """Convert numpy array to tensor if needed."""
+    return torch.from_numpy(value) if isinstance(value, np.ndarray) else value
+
+
 def create_stats_preprocessor(cfg):
-    """
-    Create a preprocessor pipeline for stats computation.
+    """Create a preprocessor pipeline for stats computation, removing unnecessary steps."""
+    preprocessor, _ = make_pre_post_processors(cfg.policy, dataset_stats=None)
 
-    This creates a pipeline based on the policy's preprocessor but removes
-    steps that are not needed for stats computation:
-    - Tokenizer (not needed, we just need numeric stats)
-    - Normalizer (we're computing the stats, not applying them)
-    - AddBatchDimension (we process single samples)
-
-    For PI05 specifically, we keep:
-    - RenameObservationsProcessorStep
-    - DimensionSelectorProcessorStep (selects action[7:], state[:7])
-    - AbsoluteToRelativeActionProcessorStep (converts to relative actions)
-    """
-    preprocessor, _ = make_pre_post_processors(
-        cfg.policy,
-        dataset_stats=None,
-    )
-
-    # Remove steps that are not needed for stats computation
-    steps_to_remove = (
+    # Steps to remove for stats computation
+    steps_to_remove = [
         TokenizerProcessorStep,
         AddBatchDimensionProcessorStep,
         NormalizerProcessorStep,
         UnnormalizerProcessorStep,
-    )
+    ]
 
-    # Also remove PI05-specific preprocessing steps that are not needed
+    # Also remove PI05-specific preprocessing steps
     try:
         from lerobot.policies.pi05.processor_pi05 import Pi05PrepareStateTokenizerProcessorStep
-        steps_to_remove = (*steps_to_remove, Pi05PrepareStateTokenizerProcessorStep)
+        steps_to_remove.append(Pi05PrepareStateTokenizerProcessorStep)
     except ImportError:
         pass
 
-    filtered_steps = []
-    for step in preprocessor.steps:
-        if isinstance(step, steps_to_remove):
-            continue
-        filtered_steps.append(step)
-
-    preprocessor.steps = filtered_steps
+    preprocessor.steps = [s for s in preprocessor.steps if not isinstance(s, tuple(steps_to_remove))]
 
     logging.info("Processor pipeline for stats computation:")
     for i, step in enumerate(preprocessor.steps):
@@ -123,263 +117,209 @@ class RemoveStringsProcessorStep(ProcessorStep):
         if isinstance(val, str):
             return True
         if isinstance(val, (list, tuple, np.ndarray)) and len(val) > 0:
-            first = val[0]
-            if isinstance(first, (str, np.str_)):
-                return True
+            return isinstance(val[0], (str, np.str_))
         return False
 
     def transform_features(self, features):
         return features
 
 
-def safe_convert_tensor(data):
-    """Safely convert tensor data to numpy array."""
-    try:
-        if isinstance(data, torch.Tensor):
-            if data.numel() == 1:
-                return np.array([data.item()])
+
+def _collect_episode_data_with_action_chunk(
+    dataset,
+    ep_start: int,
+    ep_end: int,
+    vector_keys: list[str],
+    preprocessor,
+    action_chunk: int,
+) -> dict[str, list]:
+    """Collect episode data with action chunk support.
+
+    For each frame i, collects action[i:i+chunk] and computes delta relative
+    to state[i] using the preprocessor pipeline.
+    """
+    ep_data = {key: [] for key in vector_keys}
+    ep_len = ep_end - ep_start
+
+    # Load all samples for this episode
+    all_samples = []
+    for idx in range(ep_start, ep_end):
+        try:
+            all_samples.append(dataset[idx])
+        except Exception as e:
+            logging.warning("Error loading sample %d: %s", idx, str(e)[:100])
+            all_samples.append(None)
+
+    for i in range(ep_len):
+        if all_samples[i] is None:
+            continue
+
+        sample = all_samples[i]
+        current_state = sample.get(OBS_STATE)
+        if current_state is None:
+            continue
+
+        current_state = to_tensor(current_state)
+
+        # Collect action chunk with padding
+        actions = []
+        for j in range(action_chunk):
+            if i + j >= ep_len or all_samples[i + j] is None:
+                if actions:
+                    actions.append(actions[-1].clone())
+                else:
+                    break
             else:
-                return data.cpu().float().numpy()
-        elif isinstance(data, (int, float)):
-            return np.array([data])
-        elif isinstance(data, np.ndarray):
-            return data.astype(np.float32)
-        else:
-            return None
-    except Exception:
-        return None
+                action = all_samples[i + j].get("action")
+                if action is None:
+                    break
+                actions.append(to_tensor(action))
+
+        if not actions:
+            continue
+
+        # Build sample for processor
+        actions_tensor = torch.stack(actions, dim=0)
+        sample_for_transition = {
+            "action": actions_tensor.unsqueeze(0).float(),
+            OBS_STATE: current_state.unsqueeze(0).float(),
+        }
+        for key, value in sample.items():
+            if key not in ("action", OBS_STATE):
+                sample_for_transition[key] = to_tensor(value)
+
+        try:
+            transition = batch_to_transition(sample_for_transition)
+            processed = preprocessor(transition)
+
+            # Extract processed action
+            if "action" in vector_keys and TransitionKey.ACTION in processed:
+                data = processed[TransitionKey.ACTION]
+                if isinstance(data, torch.Tensor):
+                    data = data.cpu().float().numpy()
+                    if data.ndim == 3 and data.shape[0] == 1:
+                        data = data.squeeze(0)
+                    for action_in_chunk in data:
+                        ep_data["action"].append(action_in_chunk)
+
+            # Extract processed observation state
+            if TransitionKey.OBSERVATION in processed:
+                obs = processed[TransitionKey.OBSERVATION]
+                for key in vector_keys:
+                    if not key.startswith("observation.") or is_image_key(key):
+                        continue
+                    short_key = key[len("observation."):]
+                    data = safe_to_numpy(obs.get(key) or obs.get(short_key))
+                    if data is not None:
+                        ep_data[key].append(data)
+
+        except Exception as e:
+            logging.debug("Error processing frame %d: %s", i, str(e)[:100])
+
+    return ep_data
 
 
 def format_stats_for_json(stats: dict[str, np.ndarray]) -> dict:
     """Format statistics dictionary for JSON serialization."""
     result = {}
-
     for key, value in stats.items():
         if key == "count":
-            if hasattr(value, 'item'):
-                result[key] = [int(value.item())]
-            else:
-                result[key] = [int(value)]
+            result[key] = [int(value.item()) if hasattr(value, 'item') else int(value)]
         else:
             result[key] = [float(v) for v in value.flatten()]
-
     return result
 
 
 @parser.wrap()
-def main(
-    cfg: TrainPipelineConfig,
-):
-    """
-    Compute normalization statistics using the processor pipeline (without image/video).
-
-    Args:
-        cfg: Training pipeline configuration
-
-    Command-line args:
-        output_dir: Output directory for stats.json (e.g. --output_dir=/path/to/output)
-
-    Environment variables:
-        MAX_EPISODES: Maximum number of episodes to process (for testing)
-    """
+def main(cfg: TrainPipelineConfig):
+    """Compute normalization statistics using the processor pipeline (without image/video)."""
     from lerobot.configs.parser import parse_arg
 
-    # Parse output_dir from command line args manually
+    # Parse command line args
     output_dir_str = parse_arg("output_dir")
     output_dir = Path(output_dir_str) if output_dir_str else None
 
-    import os
+    action_chunk_str = parse_arg("action_chunk")
+    action_chunk = int(action_chunk_str) if action_chunk_str else 1
+
+    # Use policy chunk_size if action_chunk not specified
+    if action_chunk == 1:
+        policy_chunk_size = getattr(cfg.policy, "chunk_size", None)
+        if policy_chunk_size and policy_chunk_size > 1:
+            action_chunk = policy_chunk_size
+            logging.info("Using chunk_size=%d from policy config", action_chunk)
+
     max_episodes = int(os.environ.get("MAX_EPISODES", 0)) or None
 
     init_logging()
 
     logging.info("Loading dataset: %s", cfg.dataset.repo_id)
     dataset = make_dataset(cfg)
-    dataset_len = len(dataset)
+    logging.info("Dataset size: %d, Action chunk size: %d", len(dataset), action_chunk)
 
-    logging.info("Dataset size: %d", dataset_len)
-
-    # Create preprocessor pipeline for stats computation
+    # Create preprocessor pipeline
     preprocessor = create_stats_preprocessor(cfg)
-
-    # Set to_transition to identity function since we already pass EnvTransition
     preprocessor.to_transition = lambda x: x
     preprocessor.to_output = lambda x: x
-
-    # Add RemoveStringsProcessorStep to handle string fields
     preprocessor.steps.append(RemoveStringsProcessorStep())
 
-    # Get feature keys from dataset
-    logging.info("Getting feature information from dataset...")
+    # Get vector feature keys (excluding images/videos and metadata)
     features = dataset.meta.info.get("features", {})
-
-    # Determine feature keys to process - only vector keys (action, state), no images/videos
-    excluded_keys = {"timestamp", "frame_index", "episode_index", "task_index", "index", "task"}
-    all_feature_keys = [k for k in features.keys() if k not in excluded_keys]
-
-    # Filter out image/video keys
-    vector_keys = [k for k in all_feature_keys if not is_image_key(k)]
-
-    logging.info("Vector keys to process (excluding images/videos): %s", vector_keys)
+    vector_keys = [k for k in features.keys() if k not in EXCLUDED_KEYS and not is_image_key(k)]
+    logging.info("Vector keys to process: %s", vector_keys)
 
     if not vector_keys:
         logging.error("No vector keys found to process!")
         return
 
-    # Get episode info
+    # Build episode ranges
+    # dataset.meta.episodes is a HuggingFace Dataset, access columns directly
     episodes = dataset.meta.episodes
-    num_episodes = len(episodes)
-
-    # Limit episodes if max_episodes is specified
-    if max_episodes is not None and max_episodes > 0:
-        num_episodes = min(num_episodes, max_episodes)
-        logging.info("Limiting to %d episodes (max_episodes=%d)", num_episodes, max_episodes)
-
+    num_episodes = min(len(episodes), max_episodes) if max_episodes else len(episodes)
     logging.info("Processing %d episodes", num_episodes)
 
-    # Build episode boundaries
-    episode_ranges = []
-    for ep_idx in range(num_episodes):
-        ep_info = episodes[ep_idx]
-        ep_start = ep_info.get("dataset_from_index", None)
-        ep_end = ep_info.get("dataset_to_index", None)
-        if ep_start is not None and ep_end is not None:
-            episode_ranges.append((ep_idx, ep_start, ep_end))
-
-    logging.info("Computing per-episode statistics with processor pipeline...")
+    from_indices = episodes["dataset_from_index"][:num_episodes]
+    to_indices = episodes["dataset_to_index"][:num_episodes]
+    episode_ranges = [
+        (ep_idx, from_idx, to_idx)
+        for ep_idx, (from_idx, to_idx) in enumerate(zip(from_indices, to_indices))
+        if from_idx is not None and to_idx is not None
+    ]
 
     # Collect stats per episode
     all_episode_stats = []
-
     for ep_idx, ep_start, ep_end in tqdm.tqdm(episode_ranges, desc="Computing episode stats"):
-        ep_len = ep_end - ep_start
-        if ep_len == 0:
+        if ep_end - ep_start == 0:
             continue
 
-        # Collect data for this episode
-        ep_data = {key: [] for key in vector_keys}
-        error_count = 0
-        success_count = 0
-
-        for idx in range(ep_start, ep_end):
-            try:
-                sample = dataset[idx]
-
-                # Apply processor pipeline to transform data
-                # This includes: dimension selection, absolute-to-relative conversion
-                # Convert dataset sample to EnvTransition format using batch_to_transition
-                # Note: batch_to_transition expects torch.Tensor for action, so convert if needed
-                sample_for_transition = {}
-                for key, value in sample.items():
-                    if isinstance(value, np.ndarray):
-                        sample_for_transition[key] = torch.from_numpy(value)
-                    else:
-                        sample_for_transition[key] = value
-                transition = batch_to_transition(sample_for_transition)
-                # Apply processor
-                processed_transition = preprocessor(transition)
-
-                # Extract processed action
-                if "action" in vector_keys and TransitionKey.ACTION in processed_transition:
-                    data = safe_convert_tensor(processed_transition[TransitionKey.ACTION])
-                    if data is not None:
-                        ep_data["action"].append(data)
-                        success_count += 1
-
-                # Extract processed observation state (not images)
-                # Note: batch_to_transition preserves full "observation.xxx" keys
-                if TransitionKey.OBSERVATION in processed_transition:
-                    obs = processed_transition[TransitionKey.OBSERVATION]
-                    for key in vector_keys:
-                        if key.startswith("observation.") and not is_image_key(key):
-                            # Try the full key first (e.g., "observation.state")
-                            # Then try the shortened key (e.g., "state")
-                            if key in obs:
-                                data = safe_convert_tensor(obs[key])
-                            elif key[len("observation."):] in obs:
-                                data = safe_convert_tensor(obs[key[len("observation."):]])
-                            else:
-                                continue
-                            if data is not None:
-                                ep_data[key].append(data)
-                                success_count += 1
-
-            except Exception as e:
-                error_count += 1
-                logging.warning("Error loading sample %d: %s", idx, str(e)[:200])
-                import traceback
-                logging.debug(traceback.format_exc())
-                continue
-
-        logging.debug("Episode %d: %d samples processed, %d errors",
-                     ep_idx, success_count // len(vector_keys) if vector_keys else 0, error_count)
+        if action_chunk > 1:
+            ep_data = _collect_episode_data_with_action_chunk(
+                dataset, ep_start, ep_end, vector_keys, preprocessor, action_chunk
+            )
+        else:
+            ep_data = _collect_episode_data_standard(
+                dataset, ep_start, ep_end, vector_keys, preprocessor
+            )
 
         # Compute stats for this episode
-        ep_stats = {}
-
-        # Process vector keys
-        for key in vector_keys:
-            if not ep_data[key]:
-                logging.warning("Episode %d: No data collected for %s", ep_idx, key)
-                continue
-
-            try:
-                shapes = [d.shape for d in ep_data[key]]
-                if len(set(shapes)) > 1:
-                    logging.debug("Inconsistent shapes for %s: %s", key, shapes[:3])
-                    continue
-
-                data = np.stack(ep_data[key], axis=0)
-
-                # Handle action horizon dimension if present
-                if key == "action" and data.ndim == 3:
-                    data = data[:, 0, :]
-
-                # Replace NaN/Inf
-                if np.any(np.isnan(data)) or np.any(np.isinf(data)):
-                    logging.debug("Found NaN/Inf in vector feature %s, applying nan_to_num", key)
-                    data = np.nan_to_num(data, nan=0.0, posinf=0.0, neginf=0.0)
-
-                keepdims = data.ndim == 1
-                ep_stats[key] = get_feature_stats(data, axis=0, keepdims=keepdims)
-
-                # Log the shape after processing
-                logging.info("Episode %d - %s: shape=%s, mean=%s",
-                            ep_idx, key, data.shape, ep_stats[key]["mean"].flatten()[:3])
-
-            except Exception as e:
-                logging.warning("Error computing stats for %s in episode %d: %s", key, ep_idx, str(e)[:200])
-                continue
-
+        ep_stats = _compute_episode_stats(ep_data, vector_keys, ep_idx)
         if ep_stats:
             all_episode_stats.append(ep_stats)
-        else:
-            logging.warning("Episode %d: No stats computed", ep_idx)
 
     logging.info("Collected stats from %d episodes", len(all_episode_stats))
 
-    # Aggregate all episode stats
     if not all_episode_stats:
         logging.error("No episode stats collected!")
         return
 
+    # Aggregate and save
     aggregated_stats = aggregate_stats(all_episode_stats)
-
-    # Log the aggregated stats
     for key, stats in aggregated_stats.items():
         logging.info("%s: count=%d, mean shape=%s", key, stats['count'][0], stats['mean'].shape)
 
-    # Format for JSON output
-    stats_dict = {}
-    for key, stats in aggregated_stats.items():
-        stats_dict[key] = format_stats_for_json(stats)
+    stats_dict = {key: format_stats_for_json(stats) for key, stats in aggregated_stats.items()}
 
-    # Save to JSON
-    if output_dir is None:
-        output_path = Path("stats.json")
-    else:
-        output_path = Path(output_dir) / cfg.policy.type / cfg.dataset.repo_id / "stats.json"
-
+    output_path = Path("stats.json") if output_dir is None else Path(output_dir) / cfg.policy.type / cfg.dataset.repo_id / "stats.json"
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     logging.info("Writing stats to: %s", output_path)
@@ -387,6 +327,78 @@ def main(
         json.dump(stats_dict, f, indent=4)
 
     logging.info("Done!")
+
+
+def _collect_episode_data_standard(
+    dataset, ep_start: int, ep_end: int, vector_keys: list[str], preprocessor
+) -> dict[str, list]:
+    """Collect episode data in standard mode (frame-by-frame)."""
+    ep_data = {key: [] for key in vector_keys}
+
+    for idx in range(ep_start, ep_end):
+        try:
+            sample = dataset[idx]
+            sample_for_transition = {k: to_tensor(v) for k, v in sample.items()}
+            transition = batch_to_transition(sample_for_transition)
+            processed = preprocessor(transition)
+
+            # Extract processed action
+            if "action" in vector_keys and TransitionKey.ACTION in processed:
+                data = safe_to_numpy(processed[TransitionKey.ACTION])
+                if data is not None:
+                    ep_data["action"].append(data)
+
+            # Extract processed observation state
+            if TransitionKey.OBSERVATION in processed:
+                obs = processed[TransitionKey.OBSERVATION]
+                for key in vector_keys:
+                    if not key.startswith("observation.") or is_image_key(key):
+                        continue
+                    short_key = key[len("observation."):]
+                    data = safe_to_numpy(obs.get(key) or obs.get(short_key))
+                    if data is not None:
+                        ep_data[key].append(data)
+
+        except Exception as e:
+            logging.warning("Error loading sample %d: %s", idx, str(e)[:200])
+
+    return ep_data
+
+
+def _compute_episode_stats(ep_data: dict[str, list], vector_keys: list[str], ep_idx: int) -> dict:
+    """Compute statistics for a single episode."""
+    ep_stats = {}
+
+    for key in vector_keys:
+        if not ep_data[key]:
+            logging.warning("Episode %d: No data collected for %s", ep_idx, key)
+            continue
+
+        try:
+            shapes = [d.shape for d in ep_data[key]]
+            if len(set(shapes)) > 1:
+                logging.debug("Inconsistent shapes for %s: %s", key, shapes[:3])
+                continue
+
+            data = np.stack(ep_data[key], axis=0)
+
+            # Handle action horizon dimension if present
+            if key == "action" and data.ndim == 3:
+                data = data[:, 0, :]
+
+            # Replace NaN/Inf
+            if np.any(np.isnan(data)) or np.any(np.isinf(data)):
+                logging.debug("Found NaN/Inf in %s, applying nan_to_num", key)
+                data = np.nan_to_num(data, nan=0.0, posinf=0.0, neginf=0.0)
+
+            ep_stats[key] = get_feature_stats(data, axis=0, keepdims=data.ndim == 1)
+            logging.info("Episode %d - %s: shape=%s, mean=%s",
+                        ep_idx, key, data.shape, ep_stats[key]["mean"].flatten()[:3])
+
+        except Exception as e:
+            logging.warning("Error computing stats for %s in episode %d: %s", key, ep_idx, str(e)[:200])
+
+    return ep_stats
 
 
 if __name__ == "__main__":

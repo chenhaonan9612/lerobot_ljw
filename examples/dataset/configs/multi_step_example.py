@@ -20,12 +20,6 @@ from lerobot.processor import (
     AbsoluteToRelativeActionProcessorStep,
 )
 
-# Action chunk size for statistics computation
-# When > 1, action stats are computed on action chunks where each action
-# in the chunk is relative to the first frame's observation.state.
-# This matches PI05 training behavior (PI05 uses chunk_size=50).
-# Set to 1 for standard frame-by-frame statistics.
-ACTION_CHUNK = 50
 
 # Required: List of processor step instances (executed in order)
 PROCESSORS = [
@@ -36,13 +30,13 @@ PROCESSORS = [
     #     }
     # ),
     # Step 2: Select specific dimensions
-    # DimensionSelectorProcessorStep(
-    #     targets={
-    #         "action": {"start_dim": 7, "end_dim": None},
-    #         "observation.state": {"start_dim": 0, "end_dim": 7},
-    #     }
-    # ),
-    AbsoluteToRelativeActionProcessorStep()
+    DimensionSelectorProcessorStep(
+        targets={
+            "action": {"start_dim": 7, "end_dim": None},
+            "observation.state": {"start_dim": 0, "end_dim": 7},
+        }
+    ),
+    # AbsoluteToRelativeActionProcessorStep()
 ]
 
 # Optional: Features to remove from the output dataset
