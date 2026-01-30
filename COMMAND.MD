@@ -54,15 +54,15 @@ accelerate launch \
  --save_freq=4000 \
  --use_pretrained_processor=false
 
-CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
+CUDA_VISIBLE_DEVICES=4,5,6,7 \
 accelerate launch \
  --multi_gpu \
- --num_processes=8 \
+ --num_processes=4 \
  $(which lerobot-train) \
- --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled \
- --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \
+ --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled_Transformed_dimen_1 \
+ --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_Transformed_dimen_1 \
  --policy.type=pi05 \
- --output_dir=./outputs/pi05_piper_new \
+ --output_dir=./outputs/pi05_piper_dimen \
  --job_name=pi05_piper_pick_water \
  --resume=false \
  --policy.repo_id=lerobot/pi05_base \
@@ -78,7 +78,7 @@ accelerate launch \
  --policy.device=cuda \
  --batch_size=20 \
  --save_freq=5000 \
- --use_pretrained_processor=false
+ --use_pretrained_processor=true
 
 # 计算经过 DataProcessPipeline 后的数据的 norm_stats
 
@@ -110,7 +110,7 @@ python -m lerobot.async_inference.robot_client \
  --task="Pick a bottle of CocaCola." \
  --server_address=111.2.199.31:2313 \
  --policy_type=pi05 \
- --pretrained_name_or_path=/home/lijiawei/VLA_PROJECTS/lerobotpiper/outputs/pi05_piper_new/checkpoints/025000/pretrained_model \
+ --pretrained_name_or_path=/home/lijiawei/VLA_PROJECTS/lerobotpiper/outputs/pi05_piper_dimen/checkpoints/015000/pretrained_model \
  --policy_device=cuda \
  --actions_per_chunk=50 \
  --chunk_size_threshold=0.5 \

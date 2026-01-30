@@ -12,9 +12,9 @@ Usage:
     python src/lerobot/scripts/compute_norm_stats_with_processor.py \
         --policy.type=pi05 \
         --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled \
-        --dataset.root=/path/to/dataset \
+        --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \
         --policy.repo_id=lerobot/pi05_base \
-        --output_dir=/path/to/output
+        --output_dir=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled
 """
 
 import json
