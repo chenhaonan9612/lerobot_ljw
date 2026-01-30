@@ -138,13 +138,13 @@ def make_pi05_pre_post_processors(
     # Add remaining processors
     input_steps: list[ProcessorStep] = [
         RenameObservationsProcessorStep(rename_map={}),  # To mimic the same processor as pretrained one
-        DimensionSelectorProcessorStep(
-            targets={
-                "action": {"start_dim": 7, "end_dim": None},
-                "observation.state": {"start_dim": 0, "end_dim": 7},
-            }
-        ),  # Select dimensions from input
-        AbsoluteToRelativeActionProcessorStep(),  # Convert tensor to delta action dict
+        # DimensionSelectorProcessorStep(
+        #     targets={
+        #         "action": {"start_dim": 7, "end_dim": None},
+        #         "observation.state": {"start_dim": 0, "end_dim": 7},
+        #     }
+        # ),  # Select dimensions from input
+        # AbsoluteToRelativeActionProcessorStep(),  # Convert tensor to delta action dict
         AddBatchDimensionProcessorStep(),
         # NOTE: NormalizerProcessorStep MUST come before Pi05PrepareStateTokenizerProcessorStep
         # because the tokenizer step expects normalized state in [-1, 1] range for discretization
@@ -167,7 +167,7 @@ def make_pi05_pre_post_processors(
         UnnormalizerProcessorStep(
             features=config.output_features, norm_map=config.normalization_mapping, stats=dataset_stats
         ),
-        RelativeToAbsoluteActionProcessorStep(),  # Convert delta to robot action
+        # RelativeToAbsoluteActionProcessorStep(),  # Convert delta to robot action
          # 新增: 将 7 维扩展回 14 维
     #     DimensionExpanderProcessorStep(
     #       original_dim=14,
