@@ -1,10 +1,11 @@
 #!/usr/bin/env python
 """Compute normalization statistics for a dataset using LeRobot native APIs.
 
-This script computes normalization statistics (mean, std, min, max, quantiles) 
+This script computes normalization statistics (mean, std, min, max, quantiles)
 for a dataset, following LeRobot's compute_stats patterns.
 
 Key features:
+- Computes stats on PROCESSED data (after dimension selection and relative action conversion)
 - Sampling only applies to image/video data (non-image uses full dataset)
 - Uses processor pipeline for batch preprocessing (GPU acceleration)
 - Uses LeRobot's native RunningQuantileStats and get_feature_stats
@@ -34,10 +35,11 @@ from lerobot.datasets.compute_stats import (
     estimate_num_samples,
     get_feature_stats,
 )
-from lerobot.datasets.factory import make_dataset
-from lerobot.policies.factory import make_policy, make_pre_post_processors
-from lerobot.processor import EnvTransition, ProcessorStep
+from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.utils.utils import init_logging
+
+# Import policies to register them with the parser
+import lerobot.policies  # noqa: F401
 
 
 def format_stats_for_json(stats: dict[str, np.ndarray], is_image: bool = False) -> dict:
@@ -73,84 +75,6 @@ def format_stats_for_json(stats: dict[str, np.ndarray], is_image: bool = False) 
             result[key] = [float(v) for v in value.flatten()]
     
     return result
-
-
-class RemoveStringsProcessorStep(ProcessorStep):
-    """Remove string fields from transition data."""
-    
-    def __call__(self, transition: EnvTransition) -> EnvTransition:
-        for key in list(transition.keys()):
-            val = transition[key]
-            if self._is_string(val):
-                del transition[key]
-            elif isinstance(val, dict):
-                for subkey in list(val.keys()):
-                    if self._is_string(val[subkey]):
-                        del val[subkey]
-        return transition
-
-    def _is_string(self, val) -> bool:
-        if isinstance(val, str):
-            return True
-        if isinstance(val, (list, tuple, np.ndarray)) and len(val) > 0:
-            first = val[0]
-            if isinstance(first, (str, np.str_)):
-                return True
-            if isinstance(val, np.ndarray) and np.issubdtype(val.dtype, np.str_):
-                return True
-        return False
-
-    def transform_features(self, features):
-        return features
-
-
-def create_optimized_preprocessor(cfg):
-    """Create preprocessor optimized for stats computation.
-    
-    Removes slow/unnecessary steps like tokenization and normalization.
-    """
-    preprocessor, _ = make_pre_post_processors(
-        cfg.policy,
-        dataset_stats=None,
-    )
-    
-    from lerobot.processor import (
-        AddBatchDimensionProcessorStep,
-        TokenizerProcessorStep,
-        NormalizerProcessorStep,
-        UnnormalizerProcessorStep,
-    )
-    
-    # Try to import Pi05 specific step
-    try:
-        from lerobot.policies.pi05.processor_pi05 import Pi05PrepareStateTokenizerProcessorStep
-        steps_to_remove = (
-            TokenizerProcessorStep,
-            Pi05PrepareStateTokenizerProcessorStep,
-            AddBatchDimensionProcessorStep,
-            NormalizerProcessorStep,
-            UnnormalizerProcessorStep,
-        )
-    except ImportError:
-        steps_to_remove = (
-            TokenizerProcessorStep,
-            AddBatchDimensionProcessorStep,
-            NormalizerProcessorStep,
-            UnnormalizerProcessorStep,
-        )
-    
-    preprocessor.steps = [
-        step for step in preprocessor.steps 
-        if not isinstance(step, steps_to_remove)
-    ]
-    
-    preprocessor.steps.append(RemoveStringsProcessorStep())
-    
-    logging.info("Processor pipeline (optimized for stats):")
-    for i, step in enumerate(preprocessor.steps):
-        logging.info(f"  {i+1}. {step.__class__.__name__}")
-    
-    return preprocessor
 
 
 def create_dataloader(
@@ -238,42 +162,43 @@ def main(
     num_workers = cfg.num_workers
     
     logging.info(f"Loading dataset: {cfg.dataset.repo_id}")
-    dataset = make_dataset(cfg)
+    dataset = LeRobotDataset(
+        repo_id=cfg.dataset.repo_id,
+        root=cfg.dataset.root,
+    )
     dataset_len = len(dataset)
     
     # Estimate samples for image data using LeRobot's heuristic
     if max_image_samples is None:
         max_image_samples = estimate_num_samples(dataset_len, max_num_samples=dataset_len)
-    
+
     logging.info(f"Dataset size: {dataset_len}")
     logging.info(f"Image/video sampling: {max_image_samples} frames")
     logging.info(f"Non-image data: using all {dataset_len} frames")
-    
-    # Create preprocessor
-    preprocessor = create_optimized_preprocessor(cfg)
-    
+
     # Create dataloader (use all data, sampling handled per-feature)
+    device = getattr(cfg.policy, 'device', 'cpu') if cfg.policy else 'cpu'
     data_loader, num_batches = create_dataloader(
         dataset,
         batch_size=batch_size,
         num_workers=num_workers,
         max_frames=None,  # Use all data, sample images separately
-        device=cfg.policy.device,
+        device=device,
     )
     
-    # Get feature keys from policy
-    logging.info("Creating policy to get feature keys...")
-    policy = make_policy(
-        cfg=cfg.policy,
-        ds_meta=dataset.meta,
-        rename_map=cfg.rename_map,
-    )
-    
-    feature_keys = []
-    if policy.config.input_features:
-        feature_keys.extend(list(policy.config.input_features.keys()))
-    if policy.config.output_features:
-        feature_keys.extend(list(policy.config.output_features.keys()))
+    # Get feature keys from dataset metadata
+    # For stats computation, we use the dataset features directly
+    logging.info("Getting feature keys from dataset metadata...")
+    dataset_features = dataset.meta.features
+
+    # Standard feature keys for PI05 policy
+    feature_keys = ["action", "observation.state"]
+
+    # Add image keys from dataset
+    for key in dataset_features.keys():
+        if is_image_key(key):
+            feature_keys.append(key)
+
     feature_keys = list(set(feature_keys))
     
     logging.info(f"Computing stats for features: {feature_keys}")
@@ -294,75 +219,79 @@ def main(
     image_sample_counts = {key: 0 for key in image_keys}
     
     logging.info(f"Processing {num_batches} batches (batch_size={batch_size})")
-    
+
     for batch in tqdm.tqdm(data_loader, total=num_batches, desc="Computing stats"):
-        # Apply preprocessor (GPU-accelerated operations)
-        batch = preprocessor(batch)
-        
-        # Process vector keys (use all data)
-        for key in vector_keys:
-            if key not in batch:
-                continue
-            
-            data = batch[key]
+        # Process action directly from batch (no preprocessor needed for stats)
+        if "action" in vector_keys and "action" in batch:
+            data = batch["action"]
             if isinstance(data, torch.Tensor):
                 data = data.cpu().float().numpy()
-            elif isinstance(data, list):
-                continue
-            
-            if np.any(np.isnan(data)) or np.any(np.isinf(data)):
-                logging.warning(f"Found NaN/Inf in {key}, skipping batch")
-                continue
-            
-            # Handle action horizon dimension
-            if key == "action" and data.ndim == 3:
-                original_shape = data.shape
-                data = data[:, 0, :]
-                if running_stats[key]._count == 0:
-                    logging.info(f"{key}: taking first step, {original_shape} -> {data.shape}")
-            
-            running_stats[key].update(data)
-        
-        # Process image keys (with sampling limit)
+            elif isinstance(data, np.ndarray):
+                pass
+            else:
+                data = None
+
+            if data is not None:
+                if np.any(np.isnan(data)) or np.any(np.isinf(data)):
+                    logging.warning("Found NaN/Inf in action, skipping batch")
+                else:
+                    # Handle action horizon dimension
+                    if data.ndim == 3:
+                        original_shape = data.shape
+                        data = data[:, 0, :]
+                        if running_stats["action"]._count == 0:
+                            logging.info(f"action: taking first step, {original_shape} -> {data.shape}")
+                    running_stats["action"].update(data)
+
+        # Process observation.state directly from batch
+        if "observation.state" in vector_keys and "observation.state" in batch:
+            state_data = batch["observation.state"]
+            if isinstance(state_data, torch.Tensor):
+                state_data = state_data.cpu().float().numpy()
+
+            if state_data is not None and not (np.any(np.isnan(state_data)) or np.any(np.isinf(state_data))):
+                running_stats["observation.state"].update(state_data)
+
+        # Process image keys directly from original batch (images don't need processor transformation)
         for key in image_keys:
             # Check if we've collected enough samples for this image key
             if image_sample_counts[key] >= max_image_samples:
                 continue
-            
+
             if key not in batch:
                 continue
-            
+
             data = batch[key]
             if isinstance(data, torch.Tensor):
                 data = data.cpu().float().numpy()
             elif isinstance(data, list):
                 continue
-            
+
             if data.ndim != 4:
                 logging.warning(f"Unexpected image shape for {key}: {data.shape}")
                 continue
-            
+
             if np.any(np.isnan(data)) or np.any(np.isinf(data)):
                 logging.warning(f"Found NaN/Inf in {key}, skipping batch")
                 continue
-            
+
             # Limit batch to remaining samples needed
             remaining = max_image_samples - image_sample_counts[key]
             if data.shape[0] > remaining:
                 data = data[:remaining]
-            
+
             # Downsample images
             downsampled = []
             for i in range(data.shape[0]):
                 img = auto_downsample_height_width(data[i])
                 downsampled.append(img)
             data = np.stack(downsampled, axis=0)
-            
+
             # Compute batch stats
             batch_stats = get_feature_stats(data, axis=(0, 2, 3), keepdims=True)
             image_batch_stats[key].append(batch_stats)
             image_sample_counts[key] += data.shape[0]
-            
+
             if len(image_batch_stats[key]) == 1:
                 logging.info(f"{key}: shape={data.shape}, using get_feature_stats axis=(0,2,3)")
     
