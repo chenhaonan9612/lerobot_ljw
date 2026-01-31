@@ -354,6 +354,12 @@ class PolicyServer(services_pb2_grpc.AsyncInferenceServicer):
         self.last_processed_obs: TimedObservation = observation_t
         preprocessing_time = time.perf_counter() - start_preprocess
 
+        # Debug: Print prompt/task before policy inference
+        if "task" in preprocessed_observation:
+            print(f"[DEBUG] Policy input prompt: {preprocessed_observation['task']}")
+        else:
+            print("[DEBUG] No 'task' field in preprocessed observation")
+
         """3. Get action chunk"""
         start_inference = time.perf_counter()
         action_tensor = self._get_action_chunk(observation)

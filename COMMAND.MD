@@ -54,15 +54,15 @@ accelerate launch \
  --save_freq=4000 \
  --use_pretrained_processor=false
 
-CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
+CUDA_VISIBLE_DEVICES=4,5,6,7 \
 accelerate launch \
  --multi_gpu \
- --num_processes=8 \
+ --num_processes=4 \
  $(which lerobot-train) \
- --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled \
- --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \
+ --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled_Transformed_dimen_1 \
+ --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_Transformed_dimen_1 \
  --policy.type=pi05 \
- --output_dir=./outputs/pi05_piper_new \
+ --output_dir=./outputs/pi05_piper_dimen \
  --job_name=pi05_piper_pick_water \
  --resume=false \
  --policy.repo_id=lerobot/pi05_base \
@@ -78,7 +78,7 @@ accelerate launch \
  --policy.device=cuda \
  --batch_size=20 \
  --save_freq=5000 \
- --use_pretrained_processor=false
+ --use_pretrained_processor=true
 
 # 计算经过 DataProcessPipeline 后的数据的 norm_stats
 
