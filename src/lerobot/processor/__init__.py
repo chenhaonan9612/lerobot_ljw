@@ -94,6 +94,7 @@ from .ros2_processor import (
 )
 from .rotate6d_processor import EulerToRotate6DProcessorStep, QuatToRotate6DProcessorStep
 from .tokenizer_processor import TokenizerProcessorStep
+from .interpolation_processor import ActionInterpolationProcessorStep
 
 
 __all__ = [
@@ -163,4 +164,6 @@ __all__ = [
     # Relative action processors
     "AbsoluteToRelativeActionProcessorStep",
     "RelativeToAbsoluteActionProcessorStep",
+    # Interpolation processor
+    "ActionInterpolationProcessorStep",
 ]
