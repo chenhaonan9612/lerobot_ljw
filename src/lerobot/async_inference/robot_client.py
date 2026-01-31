@@ -137,10 +137,6 @@ class RobotClient:
         self.must_go = threading.Event()
         self.must_go.set()  # Initially set - observations qualify for direct processing
 
-        # Store latest observation state for relative-to-absolute action conversion
-        self.latest_obs_state: torch.Tensor | None = None
-        self.latest_obs_state_lock = threading.Lock()
-
     @property
     def running(self):
         return not self.shutdown_event.is_set()
@@ -173,6 +169,18 @@ class RobotClient:
 
         except grpc.RpcError as e:
             self.logger.error(f"Failed to connect to policy server: {e}")
+            return False
+
+    def update_instruction(self, new_instruction: str):
+        """Update task instruction without reloading the model"""
+        try:
+            instruction_bytes = pickle.dumps(new_instruction)
+            instruction_update = services_pb2.InstructionUpdate(data=instruction_bytes)
+            self.stub.UpdateInstruction(instruction_update)
+            self.logger.info(f"Updated instruction: {new_instruction}")
+            return True
+        except grpc.RpcError as e:
+            self.logger.error(f"Failed to update instruction: {e}")
             return False
 
     def stop(self):
@@ -368,21 +376,8 @@ class RobotClient:
             timed_action = self.action_queue.get_nowait()
         get_end = time.perf_counter() - get_start
 
-        # Convert relative action to absolute action using current observation state
+        # Action is already absolute (relative-to-absolute conversion done in policy_server postprocessor)
         action_tensor = timed_action.get_action()
-        with self.latest_obs_state_lock:
-            if self.latest_obs_state is not None:
-                # Ensure dimensions match: action may have more dims than state
-                state = self.latest_obs_state
-                action_dim = action_tensor.shape[-1]
-                state_dim = state.shape[-1]
-                if action_dim <= state_dim:
-                    # Add state to relative action to get absolute action
-                    action_tensor = action_tensor + state[:action_dim]
-                else:
-                    self.logger.warning(
-                        f"Action dim ({action_dim}) > state dim ({state_dim}), skipping relative-to-absolute conversion"
-                    )
 
         _performed_action = self.robot.send_action(
             self._action_tensor_to_action_dict(action_tensor)
@@ -418,15 +413,6 @@ class RobotClient:
 
             raw_observation: RawObservation = self.robot.get_observation()
             raw_observation["task"] = task
-
-            # Save current state for relative-to-absolute action conversion
-            if "observation.state" in raw_observation:
-                state = raw_observation["observation.state"]
-                with self.latest_obs_state_lock:
-                    if isinstance(state, torch.Tensor):
-                        self.latest_obs_state = state.clone()
-                    else:
-                        self.latest_obs_state = torch.tensor(state, dtype=torch.float32)
 
             with self.latest_action_lock:
                 latest_action = self.latest_action
@@ -495,6 +481,34 @@ class RobotClient:
 
         return _captured_observation, _performed_action
 
+@draccus.wrap()
+def async_client_with_dynamic_instruction(cfg: RobotClientConfig):
+    """Client with dynamic instruction updates without reloading model.
+    User can input new instructions interactively."""
+    if cfg.robot.type not in SUPPORTED_ROBOTS:
+        raise ValueError(f"Robot {cfg.robot.type} not yet supported!")
+
+    client = RobotClient(cfg)
+
+    if client.start():
+        action_receiver_thread = threading.Thread(target=client.receive_actions, daemon=True)
+        action_receiver_thread.start()
+
+        try:
+            while True:
+                instruction = input("\nEnter instruction (or 'exit' to quit): ").strip()
+                if instruction.lower() == 'exit':
+                    break
+
+                client.update_instruction(instruction)
+                input("Press Enter when task is done to input next instruction...")
+
+        finally:
+            client.stop()
+            action_receiver_thread.join()
+            if cfg.debug_visualize_queue_size:
+                visualize_action_queue_size(client.action_queue_size)
+
 
 @draccus.wrap()
 def async_client(cfg: RobotClientConfig):
@@ -527,4 +541,5 @@ def async_client(cfg: RobotClientConfig):
 
 
 if __name__ == "__main__":
-    async_client()  # run the client
+    # async_client()  # run the client
+    async_client_with_dynamic_instruction()

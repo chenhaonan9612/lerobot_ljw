@@ -41,6 +41,7 @@ service AsyncInference {
   rpc SendObservations(stream Observation) returns (Empty);
   rpc GetActions(Empty) returns (Actions);
   rpc SendPolicyInstructions(PolicySetup) returns (Empty);
+  rpc UpdateInstruction(InstructionUpdate) returns (Empty);
   rpc Ready(Empty) returns (Empty);
 }
 
@@ -81,6 +82,11 @@ message Actions {
 
 message PolicySetup {
   // sent by Robot to remote server, to init Policy
+  bytes data = 1;
+}
+
+message InstructionUpdate {
+  // sent by Robot to remote server, to update instruction
   bytes data = 1;
 }
 
