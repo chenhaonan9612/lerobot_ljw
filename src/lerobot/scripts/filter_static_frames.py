@@ -201,10 +201,6 @@ def filter_static_frames(
         if frames_removed > 0:
             logger.debug(f"Episode {ep_idx}: removed {frames_removed}/{ep_length} static frames")
 
-    # Consolidate and compute final statistics
-    logger.info("Consolidating dataset...")
-    dst_dataset.consolidate()
-
     total_frames_removed = total_frames_original - total_frames_kept
     logger.info(f"Removed {total_frames_removed} static frames ({100*total_frames_removed/total_frames_original:.1f}%)")
     logger.info(f"Original frames: {total_frames_original}")
