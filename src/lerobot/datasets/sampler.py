@@ -13,9 +13,16 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-from collections.abc import Iterator
+from __future__ import annotations
 
+from collections.abc import Iterator
+from typing import TYPE_CHECKING
+
+import numpy as np
 import torch
+
+if TYPE_CHECKING:
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
 
 class EpisodeAwareSampler:
@@ -56,6 +63,104 @@ class EpisodeAwareSampler:
         else:
             for i in self.indices:
                 yield i
+
+    def __len__(self) -> int:
+        return len(self.indices)
+
+
+class ActionAwareSampler:
+    """Sampler that filters out static frames based on action delta.
+
+    This sampler extends the functionality of EpisodeAwareSampler by adding
+    the ability to filter out frames where the action change is below a threshold,
+    effectively removing static/idle frames from training.
+    """
+
+    def __init__(
+        self,
+        dataset: LeRobotDataset,
+        episode_indices_to_use: list | None = None,
+        drop_n_first_frames: int = 0,
+        drop_n_last_frames: int = 0,
+        action_delta_threshold: float = 1e-5,
+        action_key: str = "action",
+        shuffle: bool = False,
+    ):
+        """
+        Args:
+            dataset: LeRobotDataset instance to sample from.
+            episode_indices_to_use: List of episode indices to use. If None, all episodes are used.
+            drop_n_first_frames: Number of frames to drop from the start of each episode.
+            drop_n_last_frames: Number of frames to drop from the end of each episode.
+            action_delta_threshold: Frames where max(abs(action[i+1] - action[i])) < threshold
+                                    are considered static and will be filtered out.
+            action_key: Key for action in dataset features.
+            shuffle: Whether to shuffle the indices.
+        """
+        self.shuffle = shuffle
+
+        # Get episode boundaries from dataset metadata
+        episodes_df = dataset.meta.episodes
+        from_indices = episodes_df["dataset_from_index"].tolist()
+        to_indices = episodes_df["dataset_to_index"].tolist()
+
+        # Preload action data for filtering
+        dataset._ensure_hf_dataset_loaded()
+        actions = np.array(dataset.hf_dataset[action_key])
+
+        # Build filtered indices
+        self.indices = self._compute_valid_indices(
+            from_indices=from_indices,
+            to_indices=to_indices,
+            actions=actions,
+            episode_indices_to_use=episode_indices_to_use,
+            drop_n_first_frames=drop_n_first_frames,
+            drop_n_last_frames=drop_n_last_frames,
+            threshold=action_delta_threshold,
+        )
+
+    def _compute_valid_indices(
+        self,
+        from_indices: list[int],
+        to_indices: list[int],
+        actions: np.ndarray,
+        episode_indices_to_use: list | None,
+        drop_n_first_frames: int,
+        drop_n_last_frames: int,
+        threshold: float,
+    ) -> list[int]:
+        """Compute valid frame indices by filtering out static frames."""
+        valid_indices = []
+
+        for ep_idx, (start, end) in enumerate(zip(from_indices, to_indices, strict=True)):
+            if episode_indices_to_use is not None and ep_idx not in episode_indices_to_use:
+                continue
+
+            # Apply frame dropping
+            start = start + drop_n_first_frames
+            end = end - drop_n_last_frames
+
+            # Filter static frames within this episode
+            for idx in range(start, end - 1):  # -1 because we compare with next frame
+                curr_action = actions[idx]
+                next_action = actions[idx + 1]
+                delta = np.abs(next_action - curr_action).max()
+
+                if delta >= threshold:
+                    valid_indices.append(idx)
+
+            # Always include the last valid frame (can't compute delta for it)
+            if end - 1 >= start:
+                valid_indices.append(end - 1)
+
+        return valid_indices
+
+    def __iter__(self) -> Iterator[int]:
+        if self.shuffle:
+            for i in torch.randperm(len(self.indices)):
+                yield self.indices[i]
+        else:
+            yield from self.indices
 
     def __len__(self) -> int:
         return len(self.indices)
