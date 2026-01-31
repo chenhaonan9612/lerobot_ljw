@@ -3,31 +3,58 @@
 
 This script follows OpenPI's computation logic:
 1. Iterate through dataset using DataLoader (batch processing)
-2. Use RunningStats for incremental mean/std computation
-3. Compute stats on raw data (state, action) without complex transforms
+2. Load action chunks using delta_timestamps (like OpenPI's action_horizon)
+3. Apply user-configured processors (DimensionSelector, AbsoluteToRelative, etc.)
+4. Use RunningStats for incremental mean/std computation
 
-Key differences from v2:
-- Simpler data flow: DataLoader -> batch -> RunningStats.update()
-- No per-episode aggregation (uses running statistics directly)
-- Follows OpenPI's pattern of computing stats on ["state", "actions"] keys
+Key features:
+- Supports action_horizon for loading action chunks (OpenPI pattern)
+- Supports processor pipeline for data transformation before stats computation
+- Follows OpenPI's pattern: DataLoader -> Processor -> RunningStats.update()
+- Configurable dimension selection and relative action conversion
 
 Usage:
+    # Basic usage (no processor, no action chunk):
     python src/lerobot/scripts/compute_norm_stats_v3.py \
-        --repo_id=tianqirobotic/Pick_Water_V1_Labled \
-        --root=/path/to/dataset \
-        --output_dir=./stats_output
+        --cfg.repo-id tianqirobotic/Pick_Water_V1_Labled \
+        --cfg.root /path/to/dataset
 
-    # With max_frames limit for faster testing:
+    # With action horizon (load 50 future actions per frame, like OpenPI):
     python src/lerobot/scripts/compute_norm_stats_v3.py \
-        --repo_id=tianqirobotic/Pick_Water_V1_Labled \
-        --root=/path/to/dataset \
-        --max_frames=10000
+        --cfg.repo-id tianqirobotic/Pick_Water_V1_Labled \
+        --cfg.root /path/to/dataset \
+        --cfg.action-horizon 50
+
+    # With dimension selection:
+    python src/lerobot/scripts/compute_norm_stats_v3.py \
+        --cfg.repo-id tianqirobotic/Pick_Water_V1_Labled \
+        --cfg.root /path/to/dataset \
+        --cfg.action-start-dim 7 \
+        --cfg.state-end-dim 7
+
+    # With relative action conversion:
+    python src/lerobot/scripts/compute_norm_stats_v3.py \
+        --cfg.repo-id tianqirobotic/Pick_Water_V1_Labled \
+        --cfg.root /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \
+        --cfg.use-relative-action
+
+    # Full example with all options:
+    python src/lerobot/scripts/compute_norm_stats_v3.py \
+        --cfg.repo-id tianqirobotic/Pick_Water_V1_Labled \
+        --cfg.root /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \
+        --cfg.action-horizon 50 \
+        --cfg.action-start-dim 7 \
+        --cfg.state-end-dim 7 \
+        --cfg.use-relative-action \
+        --cfg.max-frames 1000
 """
 
 import json
 import logging
+import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -35,13 +62,32 @@ import tqdm
 import tyro
 
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
+from lerobot.processor import (
+    DimensionSelectorProcessorStep,
+    AbsoluteToRelativeActionProcessorStep,
+    ProcessorStep,
+)
+from lerobot.processor.converters import batch_to_transition, transition_to_batch
+from lerobot.processor.core import EnvTransition, TransitionKey
 from lerobot.utils.normalize import RunningStats, NormStats
 
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s",
-)
+def setup_logging():
+    """Setup logging to print to console."""
+    logger = logging.getLogger()
+    logger.setLevel(logging.INFO)
+
+    for handler in logger.handlers[:]:
+        logger.removeHandler(handler)
+
+    console_handler = logging.StreamHandler(sys.stdout)
+    console_handler.setLevel(logging.INFO)
+    formatter = logging.Formatter("%(asctime)s - %(levelname)s - %(message)s")
+    console_handler.setFormatter(formatter)
+    logger.addHandler(console_handler)
+
+
+setup_logging()
 
 
 @dataclass
@@ -72,6 +118,97 @@ class Config:
     state_key: str = "observation.state"
     """Key for state data in dataset."""
 
+    # Action horizon (chunk size) - OpenPI pattern
+    action_horizon: int | None = None
+    """Number of future action steps to load per frame (like OpenPI's action_horizon).
+    If set, will load action[t:t+action_horizon] for each frame t.
+    None = load single action per frame."""
+
+    # Dimension selection options
+    action_start_dim: int | None = None
+    """Start dimension for action slicing (inclusive). None = no slicing."""
+
+    action_end_dim: int | None = None
+    """End dimension for action slicing (exclusive). None = to end."""
+
+    state_start_dim: int | None = None
+    """Start dimension for state slicing (inclusive). None = no slicing."""
+
+    state_end_dim: int | None = None
+    """End dimension for state slicing (exclusive). None = to end."""
+
+    # Relative action conversion
+    use_relative_action: bool = False
+    """Convert absolute actions to relative actions (action - state)."""
+
+
+def create_delta_timestamps(action_horizon: int, fps: float) -> dict[str, list[float]]:
+    """Create delta_timestamps for loading action chunks.
+
+    This follows OpenPI's pattern where each sample loads action_horizon
+    future actions starting from the current frame.
+
+    Args:
+        action_horizon: Number of future action steps to load.
+        fps: Dataset frames per second.
+
+    Returns:
+        delta_timestamps dict for LeRobotDataset.
+    """
+    # Generate timestamps for action[t], action[t+1], ..., action[t+action_horizon-1]
+    # delta = 0 means current frame, delta = 1/fps means next frame, etc.
+    action_deltas = [i / fps for i in range(action_horizon)]
+
+    return {
+        "action": action_deltas,
+    }
+
+
+def create_processor_pipeline(cfg: Config) -> list[ProcessorStep]:
+    """Create processor pipeline based on configuration."""
+    steps: list[ProcessorStep] = []
+
+    has_action_slice = cfg.action_start_dim is not None or cfg.action_end_dim is not None
+    has_state_slice = cfg.state_start_dim is not None or cfg.state_end_dim is not None
+
+    if has_action_slice or has_state_slice:
+        targets = {}
+        if has_action_slice:
+            targets["action"] = {
+                "start_dim": cfg.action_start_dim or 0,
+                "end_dim": cfg.action_end_dim,
+            }
+        if has_state_slice:
+            targets["observation.state"] = {
+                "start_dim": cfg.state_start_dim or 0,
+                "end_dim": cfg.state_end_dim,
+            }
+
+        steps.append(DimensionSelectorProcessorStep(targets=targets))
+        logging.info(f"Added DimensionSelectorProcessorStep: {targets}")
+
+    if cfg.use_relative_action:
+        steps.append(AbsoluteToRelativeActionProcessorStep())
+        logging.info("Added AbsoluteToRelativeActionProcessorStep")
+
+    return steps
+
+
+def apply_processors(
+    batch: dict[str, Any],
+    processors: list[ProcessorStep],
+) -> dict[str, Any]:
+    """Apply processor pipeline to a batch."""
+    if not processors:
+        return batch
+
+    transition = batch_to_transition(batch)
+
+    for step in processors:
+        transition = step(transition)
+
+    return transition_to_batch(transition)
+
 
 def create_dataloader(
     dataset: LeRobotDataset,
@@ -79,21 +216,10 @@ def create_dataloader(
     num_workers: int,
     max_frames: int | None = None,
 ) -> tuple[torch.utils.data.DataLoader, int]:
-    """Create DataLoader following OpenPI's pattern.
-
-    Args:
-        dataset: LeRobot dataset
-        batch_size: Batch size
-        num_workers: Number of workers
-        max_frames: Max frames to sample (None = use all)
-
-    Returns:
-        Tuple of (DataLoader, num_batches)
-    """
+    """Create DataLoader following OpenPI's pattern."""
     dataset_len = len(dataset)
 
     if max_frames is not None and max_frames < dataset_len:
-        # Sample random indices like OpenPI does
         indices = torch.randperm(dataset_len)[:max_frames].tolist()
         sampler = torch.utils.data.SubsetRandomSampler(indices)
         num_batches = max_frames // batch_size
@@ -101,7 +227,7 @@ def create_dataloader(
     else:
         sampler = None
         num_batches = dataset_len // batch_size
-        shuffle = False  # No need to shuffle for stats computation
+        shuffle = False
 
     def collate_fn(batch: list[dict]) -> dict:
         """Collate function that handles mixed types."""
@@ -112,11 +238,10 @@ def create_dataloader(
         for key in batch[0].keys():
             values = [item[key] for item in batch]
 
-            # Skip string values
             if isinstance(values[0], str):
+                result[key] = values
                 continue
 
-            # Convert to tensor and stack
             if isinstance(values[0], torch.Tensor):
                 result[key] = torch.stack(values)
             elif isinstance(values[0], np.ndarray):
@@ -133,8 +258,8 @@ def create_dataloader(
         shuffle=shuffle and sampler is None,
         sampler=sampler,
         collate_fn=collate_fn,
-        drop_last=True,  # Drop last incomplete batch for consistent stats
-        pin_memory=True,
+        drop_last=True,
+        pin_memory=False,
         prefetch_factor=2 if num_workers > 0 else None,
     )
 
@@ -142,10 +267,7 @@ def create_dataloader(
 
 
 def format_stats_for_json(stats: NormStats) -> dict:
-    """Format NormStats to JSON-serializable dict.
-
-    Follows LeRobot's stats.json format.
-    """
+    """Format NormStats to JSON-serializable dict."""
     result = {
         "mean": stats.mean.tolist(),
         "std": stats.std.tolist(),
@@ -154,7 +276,6 @@ def format_stats_for_json(stats: NormStats) -> dict:
         "count": [int(stats.count)],
     }
 
-    # Add quantiles if available
     if stats.q01 is not None:
         result["q01"] = stats.q01.tolist()
     if hasattr(stats, "q10") and stats.q10 is not None:
@@ -173,16 +294,34 @@ def main(cfg: Config):
     """Main entry point for computing normalization statistics.
 
     Follows OpenPI's computation pattern:
-    1. Create DataLoader
-    2. Initialize RunningStats for each key
-    3. Iterate batches and update stats
-    4. Save results
+    1. Create DataLoader with delta_timestamps for action chunks
+    2. Create processor pipeline (DimensionSelector, AbsoluteToRelative, etc.)
+    3. Initialize RunningStats for each key
+    4. Iterate batches, apply processors, update stats
+    5. Save results
     """
     logging.info(f"Loading dataset: {cfg.repo_id}")
 
+    # First load metadata to get fps
+    dataset_meta = LeRobotDataset(
+        repo_id=cfg.repo_id,
+        root=cfg.root,
+    )
+    fps = dataset_meta.fps
+    logging.info(f"Dataset fps: {fps}")
+
+    # Create delta_timestamps if action_horizon is specified
+    delta_timestamps = None
+    if cfg.action_horizon is not None and cfg.action_horizon > 1:
+        delta_timestamps = create_delta_timestamps(cfg.action_horizon, fps)
+        logging.info(f"Action horizon: {cfg.action_horizon} steps")
+        logging.info(f"Delta timestamps for action: {delta_timestamps['action'][:5]}... (showing first 5)")
+
+    # Reload dataset with delta_timestamps
     dataset = LeRobotDataset(
         repo_id=cfg.repo_id,
         root=cfg.root,
+        delta_timestamps=delta_timestamps,
     )
     dataset_len = len(dataset)
 
@@ -209,7 +348,14 @@ def main(cfg: Config):
         logging.error("No valid keys to compute stats for!")
         return
 
-    # Create DataLoader (OpenPI pattern)
+    # Create processor pipeline
+    processors = create_processor_pipeline(cfg)
+    if processors:
+        logging.info(f"Processor pipeline: {[type(p).__name__ for p in processors]}")
+    else:
+        logging.info("No processors configured (computing stats on raw data)")
+
+    # Create DataLoader
     dataloader, num_batches = create_dataloader(
         dataset,
         batch_size=cfg.batch_size,
@@ -219,20 +365,32 @@ def main(cfg: Config):
 
     logging.info(f"Processing {num_batches} batches (batch_size={cfg.batch_size})")
 
-    # Initialize RunningStats for each key (OpenPI pattern)
+    # Initialize RunningStats for each key
     stats = {key: RunningStats() for key in keys_to_compute}
 
-    # Iterate through batches and update stats (OpenPI pattern)
+    # Track output dimensions after processing
+    output_dims = {}
+
+    # Iterate through batches and update stats
     for batch in tqdm.tqdm(dataloader, total=num_batches, desc="Computing stats"):
+        # Apply processor pipeline
+        try:
+            processed_batch = apply_processors(batch, processors)
+        except Exception as e:
+            logging.warning(f"Error applying processors: {e}, using raw batch")
+            processed_batch = batch
+
         for key in keys_to_compute:
-            if key not in batch:
+            if key not in processed_batch:
                 continue
 
-            data = batch[key]
+            data = processed_batch[key]
 
             # Convert to numpy
             if isinstance(data, torch.Tensor):
                 data = data.cpu().float().numpy()
+            elif not isinstance(data, np.ndarray):
+                continue
 
             # Skip if invalid
             if data is None or data.size == 0:
@@ -243,15 +401,24 @@ def main(cfg: Config):
                 logging.warning(f"Found NaN/Inf in {key}, skipping batch")
                 continue
 
-            # Handle action horizon dimension: (batch, horizon, dim) -> (batch, dim)
-            # OpenPI takes first timestep: data[:, 0, :]
-            if key == cfg.action_key and data.ndim == 3:
+            # Handle multi-dimensional data following OpenPI's pattern:
+            # RunningStats.update() uses reshape(-1, dim) to flatten all dimensions except the last
+            # This means for action with shape (batch, horizon, dim), ALL horizon steps are used
+            # Example: (32, 50, 7) -> reshape(-1, 7) -> (1600, 7)
+            if key not in output_dims and data.ndim >= 2:
                 original_shape = data.shape
-                data = data[:, 0, :]  # Take first action in horizon
-                if stats[key]._count == 0:
-                    logging.info(f"{key}: taking first timestep, {original_shape} -> {data.shape}")
+                flattened_samples = int(np.prod(data.shape[:-1]))
+                logging.info(
+                    f"{key}: shape {original_shape} -> flatten to ({flattened_samples}, {data.shape[-1]}) "
+                    f"for stats (OpenPI pattern)"
+                )
 
-            # Update running stats (OpenPI pattern)
+            # Log output dimension on first batch
+            if key not in output_dims:
+                output_dims[key] = data.shape[-1]
+                logging.info(f"{key}: output dimension = {output_dims[key]}")
+
+            # Update running stats
             stats[key].update(data)
 
     # Get final statistics
@@ -266,6 +433,7 @@ def main(cfg: Config):
             stats_dict[key] = format_stats_for_json(norm_stats)
             logging.info(
                 f"{key}: count={stats_dict[key]['count'][0]}, "
+                f"dim={len(stats_dict[key]['mean'])}, "
                 f"mean={np.array(stats_dict[key]['mean'])[:3]}..., "
                 f"std={np.array(stats_dict[key]['std'])[:3]}..."
             )
@@ -289,6 +457,17 @@ def main(cfg: Config):
     logging.info(f"Writing stats to: {output_path}")
     with open(output_path, "w") as f:
         json.dump(stats_dict, f, indent=4)
+
+    # Also log processor config for reproducibility
+    processor_config = {
+        "action_horizon": cfg.action_horizon,
+        "action_start_dim": cfg.action_start_dim,
+        "action_end_dim": cfg.action_end_dim,
+        "state_start_dim": cfg.state_start_dim,
+        "state_end_dim": cfg.state_end_dim,
+        "use_relative_action": cfg.use_relative_action,
+    }
+    logging.info(f"Processor config: {processor_config}")
 
     logging.info("Done!")
 
