@@ -43,56 +43,68 @@ from .pipeline import ProcessorStep, ProcessorStepRegistry
 class AbsoluteToRelativeActionProcessorStep(ProcessorStep):
     """
     Converts absolute actions to relative actions based on the current observation state.
-    
+
     This processor step computes relative actions by subtracting the current state from
     the target action. This is useful when training policies that should learn to predict
     delta/relative movements rather than absolute positions.
-    
-    Formula: relative_action = absolute_action - current_state
-    
+
+    Formula: relative_action[mask] = absolute_action[mask] - current_state[mask]
+
+    Args:
+        delta_indices: List of dimension indices to apply delta conversion.
+                      If None, all dimensions are converted.
+                      Example: [0, 1, 2, 3, 4, 5, 6] for first 7 dims only.
+
     Example:
         # Convert all action dimensions to relative
         step = AbsoluteToRelativeActionProcessorStep()
-        
+
+        # Convert only first 7 dimensions to relative (e.g., joint positions)
+        # Keep remaining dimensions absolute (e.g., gripper)
+        step = AbsoluteToRelativeActionProcessorStep(delta_indices=[0, 1, 2, 3, 4, 5, 6])
+
     """
+
+    delta_indices: list[int] | None = None
+    """List of dimension indices to apply delta conversion. None = all dimensions."""
 
     def __call__(self, transition: EnvTransition) -> EnvTransition:
         """
         Convert absolute actions to relative actions.
-        
+
         Args:
             transition: The environment transition containing observation and action data.
-            
+
         Returns:
             A new transition with actions converted to relative values.
         """
         transition = transition.copy()
-        
+
         # Get current state from observation
         obs = transition.get(TransitionKey.OBSERVATION, {})
         if obs is None:
             return transition
-            
+
         current_state = obs.get(OBS_STATE)
         if current_state is None:
             return transition
-        
+
         # Get absolute action
         action = transition.get(TransitionKey.ACTION)
         if action is None:
             return transition
-        
+
         if not isinstance(action, torch.Tensor):
             action = torch.tensor(action)
-        
+
         # Ensure tensors are on the same device
         device = action.device
         current_state = current_state.to(device)
-        
+
         # Handle different tensor dimensions
         # action: (B, D) or (B, T, D) where T is time horizon
         # state: (B, D) - current state at current timestep
-        
+
         if action.ndim - current_state.ndim == 1:
             # Expand state to match action's time dimension: (B, D) -> (B, T, D)
             # First add time dimension: (B, D) -> (B, 1, D)
@@ -104,10 +116,19 @@ class AbsoluteToRelativeActionProcessorStep(ProcessorStep):
         else:
             # Unsupported dimension configuration
             return transition
-        
+
         # Compute relative action
         relative_action = action.clone()
-        relative_action = torch.sub(action, current_state_expanded)
+
+        if self.delta_indices is None:
+            # Apply to all dimensions
+            relative_action = torch.sub(action, current_state_expanded)
+        else:
+            # Apply only to specified dimensions using list indexing (vectorized)
+            max_idx = min(action.shape[-1], current_state_expanded.shape[-1])
+            valid_indices = [idx for idx in self.delta_indices if idx < max_idx]
+            relative_action[..., valid_indices] = action[..., valid_indices] - current_state_expanded[..., valid_indices]
+
         transition[TransitionKey.ACTION] = relative_action
         return transition
     
@@ -124,14 +145,22 @@ class AbsoluteToRelativeActionProcessorStep(ProcessorStep):
 class RelativeToAbsoluteActionProcessorStep(ProcessorStep):
     """
     Converts relative actions back to absolute actions.
-    
+
     This is the inverse operation of AbsoluteToRelativeActionProcessorStep.
     Used in post-processing to convert predicted relative actions back to
     absolute positions for robot execution.
-    
-    Formula: absolute_action = relative_action + current_state
+
+    Formula: absolute_action[mask] = relative_action[mask] + current_state[mask]
+
+    Args:
+        delta_indices: List of dimension indices to apply conversion.
+                      If None, all dimensions are converted.
+                      Should match the delta_indices used in AbsoluteToRelativeActionProcessorStep.
     """
-    
+
+    delta_indices: list[int] | None = None
+    """List of dimension indices to apply conversion. None = all dimensions."""
+
     def __call__(self, transition: EnvTransition) -> EnvTransition:
         """
         Convert relative actions to absolute actions.
@@ -173,8 +202,19 @@ class RelativeToAbsoluteActionProcessorStep(ProcessorStep):
             current_state_expanded = current_state
         else:
             return transition
-        
-        absolute_action= torch.add(action,current_state_expanded)
+
+        # Compute absolute action
+        absolute_action = action.clone()
+
+        if self.delta_indices is None:
+            # Apply to all dimensions
+            absolute_action = torch.add(action, current_state_expanded)
+        else:
+            # Apply only to specified dimensions using list indexing (vectorized)
+            max_idx = min(action.shape[-1], current_state_expanded.shape[-1])
+            valid_indices = [idx for idx in self.delta_indices if idx < max_idx]
+            absolute_action[..., valid_indices] = action[..., valid_indices] + current_state_expanded[..., valid_indices]
+
         transition[TransitionKey.ACTION] = absolute_action
         return transition
     
