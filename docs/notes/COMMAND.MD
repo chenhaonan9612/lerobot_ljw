@@ -54,41 +54,42 @@ accelerate launch \
  --save_freq=4000 \
  --use_pretrained_processor=false
 
-CUDA_VISIBLE_DEVICES=4,5,6,7 \
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+CUDA_VISIBLE_DEVICES=1,2,3,4,5,6,7 \
 accelerate launch \
- --multi_gpu \
- --num_processes=4 \
+ --num_processes=7 \
  $(which lerobot-train) \
- --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled_Transformed_dimen_1 \
- --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_Transformed_dimen_1 \
- --policy.type=pi05 \
- --output_dir=./outputs/pi05_piper_dimen \
- --job_name=pi05_piper_pick_water \
+ --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled_filtered_static \
+ --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_filtered_static \
+ --policy.type=pi0 \
+ --output_dir=./outputs/pi05_piper_filtered_static_no_interpolation \
+ --job_name=pi05_piper_pick_water_filtered_static_no_interpolation \
  --resume=false \
- --policy.repo_id=lerobot/pi05_base \
- --policy.train_expert_only=true \
+ --policy.repo_id=lerobot/pi0_base \
+ --policy.train_expert_only=false \
  --policy.freeze_vision_encoder=false \
- --policy.pretrained_path=lerobot/pi05_base \
+ --policy.pretrained_path=lerobot/pi0_base \
  --policy.compile_model=false \
  --policy.gradient_checkpointing=true \
+ --policy.use_lora=true \
  --wandb.enable=true \
  --wandb.project=lerobot \
- --policy.dtype=bfloat16 \
- --steps=25000 \
+ --steps=20000 \
  --policy.device=cuda \
- --batch_size=20 \
- --save_freq=5000 \
- --use_pretrained_processor=true
+ --batch_size=6 \
+ --save_freq=3000 \
+ --use_pretrained_processor=false
 
 # 计算经过 DataProcessPipeline 后的数据的 norm_stats
 
 python src/lerobot/scripts/compute_norm_stats_v3.py \
- --cfg.repo-id tianqirobotic/Pick_Water_V1_Labled \
- --cfg.root /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \
+ --cfg.repo-id tianqirobotic/Pick_Water_V1_Labled_filtered_static \
+ --cfg.root /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_filtered_static \
  --cfg.action-horizon 50 \
  --cfg.action-start-dim 7 \
  --cfg.state-end-dim 7 \
  --cfg.use-relative-action
+--cfg.output-dir /home/lijiawei/VLA_PROJECTS/lerobotpiper/norm_states/pi05/tianqirobotic/Pick_Water_V1_Labled_filtered_static
 
 # policy server
 

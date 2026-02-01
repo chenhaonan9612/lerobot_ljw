@@ -141,7 +141,7 @@ def update_policy(
         accelerator.unwrap_model(policy, keep_fp32_wrapper=True).update()
 
     train_metrics.loss = loss.item()
-    train_metrics.grad_norm = grad_norm.item()
+    train_metrics.grad_norm = grad_norm.item() if hasattr(grad_norm, 'item') else grad_norm
     train_metrics.lr = optimizer.param_groups[0]["lr"]
     train_metrics.update_s = time.perf_counter() - start_time
     return train_metrics, output_dict
@@ -169,11 +169,13 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
     # We set step_scheduler_with_optimizer=False to prevent accelerate from adjusting the lr_scheduler steps based on the num_processes
     # We set find_unused_parameters=True to handle models with conditional computation
     if accelerator is None:
-        from accelerate.utils import DistributedDataParallelKwargs
-
-        ddp_kwargs = DistributedDataParallelKwargs(find_unused_parameters=True)
-        accelerator = Accelerator(step_scheduler_with_optimizer=False, kwargs_handlers=[ddp_kwargs])
-
+        # For FSDP, we don't need DDP kwargs
+        # For DDP with LoRA, uncomment the lines below:
+        # from accelerate.utils import DistributedDataParallelKwargs
+        # ddp_kwargs = DistributedDataParallelKwargs(find_unused_parameters=True)
+        # accelerator = Accelerator(step_scheduler_with_optimizer=False, kwargs_handlers=[ddp_kwargs])
+        accelerator = Accelerator()
+    
     init_logging(accelerator=accelerator)
 
     # Determine if this is the main process (for logging and checkpointing)
@@ -184,6 +186,7 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
 
     # Only log on main process
     if is_main_process:
+        logging.info(f"Distributed type: {accelerator.distributed_type}")
         logging.info(pformat(cfg.to_dict()))
 
     # Initialize wandb only on main process

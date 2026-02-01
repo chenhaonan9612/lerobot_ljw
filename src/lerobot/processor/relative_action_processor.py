@@ -68,6 +68,11 @@ class AbsoluteToRelativeActionProcessorStep(ProcessorStep):
     delta_indices: list[int] | None = None
     """List of dimension indices to apply delta conversion. None = all dimensions."""
 
+    def __post_init__(self):
+        """Convert delta_indices to list if it's a range or other iterable."""
+        if self.delta_indices is not None and not isinstance(self.delta_indices, list):
+            self.delta_indices = list(self.delta_indices)
+
     def __call__(self, transition: EnvTransition) -> EnvTransition:
         """
         Convert absolute actions to relative actions.
@@ -131,7 +136,13 @@ class AbsoluteToRelativeActionProcessorStep(ProcessorStep):
 
         transition[TransitionKey.ACTION] = relative_action
         return transition
-    
+
+    def get_config(self) -> dict[str, Any]:
+        """Returns configuration for serialization to policy_preprocessor.json."""
+        return {
+            "delta_indices": self.delta_indices,
+        }
+
     def transform_features(
         self, features: dict[PipelineFeatureType, dict[str, PolicyFeature]]
     ) -> dict[PipelineFeatureType, dict[str, PolicyFeature]]:
@@ -160,6 +171,11 @@ class RelativeToAbsoluteActionProcessorStep(ProcessorStep):
 
     delta_indices: list[int] | None = None
     """List of dimension indices to apply conversion. None = all dimensions."""
+
+    def __post_init__(self):
+        """Convert delta_indices to list if it's a range or other iterable."""
+        if self.delta_indices is not None and not isinstance(self.delta_indices, list):
+            self.delta_indices = list(self.delta_indices)
 
     def __call__(self, transition: EnvTransition) -> EnvTransition:
         """
@@ -217,7 +233,13 @@ class RelativeToAbsoluteActionProcessorStep(ProcessorStep):
 
         transition[TransitionKey.ACTION] = absolute_action
         return transition
-    
+
+    def get_config(self) -> dict[str, Any]:
+        """Returns configuration for serialization to policy_postprocessor.json."""
+        return {
+            "delta_indices": self.delta_indices,
+        }
+
     def transform_features(
         self, features: dict[PipelineFeatureType, dict[str, PolicyFeature]]
     ) -> dict[PipelineFeatureType, dict[str, PolicyFeature]]:
