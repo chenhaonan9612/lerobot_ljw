@@ -40,7 +40,7 @@ accelerate_ddp_config.yaml
 
 # deepspeed ZERO-2训练
 
-CUDA_VISIBLE_DEVICES=1,2,3,4,5,6,7 \
+CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
 accelerate launch \
  $(which lerobot-train) \
  --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled_filtered_static \
@@ -58,8 +58,8 @@ accelerate launch \
  --policy.use_lora=true \
  --wandb.enable=true \
  --wandb.project=lerobot \
- --steps=20000 \
+ --steps=30000 \
  --policy.device=cuda \
- --batch_size=4 \
+ --batch_size=8 \
  --save_freq=5000 \
  --use_pretrained_processor=false
