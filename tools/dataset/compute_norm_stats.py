@@ -15,31 +15,31 @@ Key features:
 
 Usage:
     # Basic usage (no processor, no action chunk):
-    python src/lerobot/scripts/compute_norm_stats_v3.py \
+    python src/lerobot/scripts/compute_norm_stats.py \
         --cfg.repo-id tianqirobotic/Pick_Water_V1_Labled \
         --cfg.root /path/to/dataset
 
     # With action horizon (load 50 future actions per frame, like OpenPI):
-    python src/lerobot/scripts/compute_norm_stats_v3.py \
+    python src/lerobot/scripts/compute_norm_stats.py \
         --cfg.repo-id tianqirobotic/Pick_Water_V1_Labled \
         --cfg.root /path/to/dataset \
         --cfg.action-horizon 50
 
     # With dimension selection:
-    python src/lerobot/scripts/compute_norm_stats_v3.py \
+    python src/lerobot/scripts/compute_norm_stats.py \
         --cfg.repo-id tianqirobotic/Pick_Water_V1_Labled \
         --cfg.root /path/to/dataset \
         --cfg.action-start-dim 7 \
         --cfg.state-end-dim 7
 
     # With relative action conversion:
-    python src/lerobot/scripts/compute_norm_stats_v3.py \
+    python src/lerobot/scripts/compute_norm_stats.py \
         --cfg.repo-id tianqirobotic/Pick_Water_V1_Labled \
         --cfg.root /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \
         --cfg.use-relative-action
 
     # Full example with all options:
-    python src/lerobot/scripts/compute_norm_stats_v3.py \
+    python src/lerobot/scripts/compute_norm_stats.py \
         --cfg.repo-id tianqirobotic/Pick_Water_V1_Labled \
         --cfg.root /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled \
         --cfg.action-horizon 50 \

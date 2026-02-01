@@ -474,6 +474,10 @@ class PaliGemmaWithExpertModel(
         self.gemma_expert.model = get_peft_model(self.gemma_expert.model, lora_config)
         self.gemma_expert.model.print_trainable_parameters()
 
+        # Freeze lm_head (it's outside the model submodule, so get_peft_model doesn't freeze it)
+        for param in self.gemma_expert.lm_head.parameters():
+            param.requires_grad = False
+
     def train(self, mode: bool = True):
         super().train(mode)
         if self.freeze_vision_encoder:
