@@ -46,6 +46,7 @@ Usage:
         --cfg.action-start-dim 7 \
         --cfg.state-end-dim 7 \
         --cfg.use-relative-action \
+        --cfg.output-dir /home/lijiawei/VLA_PROJECTS/lerobotpiper/norm_states/pi05/tianqirobotic/Pick_Water_V1_Labled \
         --cfg.max-frames 1000
 """
 
@@ -188,7 +189,7 @@ def create_processor_pipeline(cfg: Config) -> list[ProcessorStep]:
         logging.info(f"Added DimensionSelectorProcessorStep: {targets}")
 
     if cfg.use_relative_action:
-        steps.append(AbsoluteToRelativeActionProcessorStep())
+        steps.append(AbsoluteToRelativeActionProcessorStep(delta_indices=range(6)))
         logging.info("Added AbsoluteToRelativeActionProcessorStep")
 
     return steps

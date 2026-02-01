@@ -48,9 +48,8 @@ python -m lerobot.scripts.filter_static_frames \
 
 **Parameters**:
 - `fps`: Input data frame rate (default: 30.0)
-- `action_horizon`: Time window in seconds (default: 1.0)
+- `duration_s`: Time window in seconds (default: 1.0)
 - `num_actions`: Output action count (default: 50)
-- `skip_static_threshold`: Static detection threshold (default: 0, disabled)
 
 **Usage**:
 ```python
@@ -58,12 +57,12 @@ from lerobot.processor import ActionInterpolationProcessorStep
 
 step = ActionInterpolationProcessorStep(
     fps=30.0,
-    action_horizon=1.0,
+    duration_s=1.0,
     num_actions=50,
 )
 
 # Input: action chunk (B, T_in, D) from delta_timestamps
-# Output: interpolated (B, num_actions+1, D)
+# Output: interpolated (B, num_actions, D)
 result = step(transition)
 ```
 

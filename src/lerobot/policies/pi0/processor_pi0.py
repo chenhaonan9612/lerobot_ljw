@@ -21,6 +21,9 @@ import torch
 from lerobot.configs.types import PipelineFeatureType, PolicyFeature
 from lerobot.policies.pi0.configuration_pi0 import PI0Config
 from lerobot.processor import (
+    DimensionSelectorProcessorStep,
+    AbsoluteToRelativeActionProcessorStep,
+    RelativeToAbsoluteActionProcessorStep,
     AddBatchDimensionProcessorStep,
     ComplementaryDataProcessorStep,
     DeviceProcessorStep,
@@ -130,6 +133,13 @@ def make_pi0_pre_post_processors(
     input_steps: list[ProcessorStep] = [
         RenameObservationsProcessorStep(rename_map={}),  # To mimic the same processor as pretrained one
         AddBatchDimensionProcessorStep(),
+        DimensionSelectorProcessorStep(
+            targets={
+                "action": {"start_dim": 7, "end_dim": None},
+                "observation.state": {"start_dim": 0, "end_dim": 7},
+            }
+        ),  # Select dimensions from input
+        AbsoluteToRelativeActionProcessorStep(delta_indices=range(6)),
         Pi0NewLineProcessor(),  # Add newlines before tokenization for PaliGemma
         TokenizerProcessorStep(
             tokenizer_name="google/paligemma-3b-pt-224",
@@ -149,6 +159,7 @@ def make_pi0_pre_post_processors(
         UnnormalizerProcessorStep(
             features=config.output_features, norm_map=config.normalization_mapping, stats=dataset_stats
         ),
+        RelativeToAbsoluteActionProcessorStep(delta_indices=range(6)),
         DeviceProcessorStep(device="cpu"),
     ]
 

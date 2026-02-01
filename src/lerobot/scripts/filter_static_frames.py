@@ -136,9 +136,10 @@ def filter_static_frames(
 
     # Process each episode
     for ep_idx in tqdm(range(src_dataset.meta.total_episodes), desc="Processing episodes"):
-        # Get episode data range
-        ep_start = src_dataset.meta.episodes.iloc[ep_idx]["dataset_from_index"]
-        ep_end = src_dataset.meta.episodes.iloc[ep_idx]["dataset_to_index"]
+        # Get episode data range from HuggingFace Dataset
+        ep_info = src_dataset.meta.episodes[ep_idx]
+        ep_start = ep_info["dataset_from_index"]
+        ep_end = ep_info["dataset_to_index"]
         ep_length = ep_end - ep_start
 
         if ep_length == 0:
@@ -172,7 +173,11 @@ def filter_static_frames(
             task_idx = frame.get("task_index", 0)
             if hasattr(task_idx, 'item'):
                 task_idx = task_idx.item()
-            task = src_dataset.meta.tasks.iloc[task_idx]["task"] if src_dataset.meta.tasks is not None else ""
+            # tasks is a pandas DataFrame with task as index
+            if src_dataset.meta.tasks is not None and len(src_dataset.meta.tasks) > 0:
+                task = src_dataset.meta.tasks.index[task_idx]
+            else:
+                task = ""
             frame_dict["task"] = task
 
             # Add all features
@@ -186,6 +191,12 @@ def filter_static_frames(
                     # Convert tensor to numpy if needed
                     if hasattr(value, 'numpy'):
                         value = value.numpy()
+
+                    # Convert image from (C, H, W) to (H, W, C) for add_frame
+                    feat_type = src_dataset.meta.features[key].get("dtype", "")
+                    if feat_type in ["image", "video"] and value.ndim == 3:
+                        value = np.transpose(value, (1, 2, 0))
+
                     frame_dict[key] = value
 
             # Add frame to new dataset

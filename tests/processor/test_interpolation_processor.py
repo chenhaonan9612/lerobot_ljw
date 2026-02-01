@@ -14,8 +14,8 @@ class TestActionInterpolationProcessorStep:
         """Test basic interpolation with 2D input (T, D)."""
         step = ActionInterpolationProcessorStep(
             fps=30.0,
-            action_horizon=1.0,
-            num_actions=10,
+            duration_s=1.0,
+            num_actions=11,
         )
 
         # Create linear action sequence: 30 frames at 30fps = 1 second
@@ -30,7 +30,7 @@ class TestActionInterpolationProcessorStep:
 
         interpolated = result[TransitionKey.ACTION]
 
-        # Output should be (num_actions + 1, D) = (11, 2)
+        # Output should be (num_actions, D) = (11, 2)
         assert interpolated.shape == (11, D), f"Expected (11, 2), got {interpolated.shape}"
 
         # First point should be [0, 0]
@@ -45,8 +45,8 @@ class TestActionInterpolationProcessorStep:
         """Test interpolation with 3D input (B, T, D)."""
         step = ActionInterpolationProcessorStep(
             fps=30.0,
-            action_horizon=1.0,
-            num_actions=10,
+            duration_s=1.0,
+            num_actions=11,
         )
 
         # Create batched input: (B=2, T=30, D=3)
@@ -61,7 +61,7 @@ class TestActionInterpolationProcessorStep:
 
         interpolated = result[TransitionKey.ACTION]
 
-        # Output should be (B, num_actions + 1, D) = (2, 11, 3)
+        # Output should be (B, num_actions, D) = (2, 11, 3)
         assert interpolated.shape == (B, 11, D), f"Expected (2, 11, 3), got {interpolated.shape}"
 
         # Check batch 0: should go from [0,0,0] to [1,1,1]
@@ -74,12 +74,12 @@ class TestActionInterpolationProcessorStep:
 
         print("✓ test_basic_interpolation_3d passed")
 
-    def test_action_horizon_clipping(self):
-        """Test that action_horizon is clipped to available data."""
+    def test_duration_clipping(self):
+        """Test that duration_s is clipped to available data."""
         step = ActionInterpolationProcessorStep(
             fps=30.0,
-            action_horizon=2.0,  # Request 2 seconds
-            num_actions=20,
+            duration_s=2.0,  # Request 2 seconds
+            num_actions=21,
         )
 
         # Only 15 frames at 30fps = 0.5 seconds of data
@@ -93,67 +93,21 @@ class TestActionInterpolationProcessorStep:
 
         interpolated = result[TransitionKey.ACTION]
 
-        # Should still output (num_actions + 1, D)
+        # Should still output (num_actions, D)
         assert interpolated.shape == (21, D)
 
         # Last point should be at max available time (~0.47s), not 2.0s
         # Values should be close to the last input frame
         assert torch.allclose(interpolated[-1], action[-1], atol=1e-2)
 
-        print("✓ test_action_horizon_clipping passed")
-
-    def test_static_detection(self):
-        """Test static sample detection."""
-        step = ActionInterpolationProcessorStep(
-            fps=30.0,
-            action_horizon=1.0,
-            num_actions=10,
-            skip_static_threshold=1e-5,
-        )
-
-        # Create static action (all same values)
-        T, D = 30, 2
-        action = torch.ones(T, D) * 0.5
-
-        transition = {TransitionKey.ACTION: action}
-        result = step(transition)
-
-        # Should have is_static_sample flag
-        assert "is_static_sample" in result
-        assert result["is_static_sample"].item() == True
-
-        print("✓ test_static_detection passed")
-
-    def test_non_static_detection(self):
-        """Test that moving samples are not marked as static."""
-        step = ActionInterpolationProcessorStep(
-            fps=30.0,
-            action_horizon=1.0,
-            num_actions=10,
-            skip_static_threshold=1e-5,
-        )
-
-        # Create moving action
-        T, D = 30, 2
-        action = torch.zeros(T, D)
-        for i in range(T):
-            action[i] = torch.tensor([i * 0.1, i * 0.1])
-
-        transition = {TransitionKey.ACTION: action}
-        result = step(transition)
-
-        # Should have is_static_sample flag = False
-        assert "is_static_sample" in result
-        assert result["is_static_sample"].item() == False
-
-        print("✓ test_non_static_detection passed")
+        print("✓ test_duration_clipping passed")
 
     def test_missing_action(self):
         """Test that missing action returns unchanged transition."""
         step = ActionInterpolationProcessorStep(
             fps=30.0,
-            action_horizon=1.0,
-            num_actions=10,
+            duration_s=1.0,
+            num_actions=11,
         )
 
         transition = {"other_key": torch.tensor([1, 2, 3])}
@@ -168,8 +122,8 @@ class TestActionInterpolationProcessorStep:
         """Test interpolation accuracy with known values."""
         step = ActionInterpolationProcessorStep(
             fps=10.0,  # 10 fps for easy calculation
-            action_horizon=1.0,
-            num_actions=10,  # 11 output points over 1 second
+            duration_s=1.0,
+            num_actions=11,  # 11 output points over 1 second
         )
 
         # 11 input frames at 10fps = 1.1 seconds
@@ -202,9 +156,7 @@ def run_all_tests():
     test = TestActionInterpolationProcessorStep()
     test.test_basic_interpolation_2d()
     test.test_basic_interpolation_3d()
-    test.test_action_horizon_clipping()
-    test.test_static_detection()
-    test.test_non_static_detection()
+    test.test_duration_clipping()
     test.test_missing_action()
     test.test_interpolation_accuracy()
 

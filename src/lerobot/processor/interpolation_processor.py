@@ -24,13 +24,14 @@ to a specified number of actions within a given time horizon.
 This is useful for:
 - Generating smooth action trajectories
 - Matching the action horizon expected by the policy
-- Filtering out static frames during interpolation
 """
 
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
 import torch
+from scipy.interpolate import interp1d
 
 from lerobot.configs.types import FeatureType, PipelineFeatureType, PolicyFeature
 
@@ -48,49 +49,44 @@ class ActionInterpolationProcessorStep(ProcessorStep):
     and interpolates it to (B, T_out, D) using linear interpolation within
     a specified time horizon.
 
-    Similar to the interpolation logic in OpenPI/PiperLeRobotHandler:
+    Uses scipy.interpolate.interp1d for interpolation:
         t = np.arange(T) / fps
         L = interp1d(t, actions, axis=0)
-        q = np.linspace(0, action_horizon, num_actions)
+        q = np.linspace(0, duration_s, num_actions)
         interpolated = L(q)
 
     Args:
         fps: Frame rate of the input data (used to compute time axis).
-        action_horizon: Time duration in seconds to interpolate over.
-                       Actions beyond this horizon are ignored.
-        num_actions: Number of output action points (excluding the initial state).
-                    Output shape will be (B, num_actions + 1, D).
-        skip_static_threshold: If > 0, skip samples where the first action delta
-                              is below this threshold. Set to 0 to disable.
+        duration_s: Time duration in seconds to interpolate over.
+                   Actions beyond this duration are ignored.
+        num_actions: Number of output action points.
+                    Output shape will be (B, num_actions, D).
 
     Example:
-        # Input: 50 frames at 30fps (~1.67s), output: 51 actions over 1.0s
+        # Input: 50 frames at 30fps (~1.67s), output: 50 actions over 1.0s
         step = ActionInterpolationProcessorStep(
             fps=30.0,
-            action_horizon=1.0,
+            duration_s=1.0,
             num_actions=50,
-        )
-
-        # With static frame filtering
-        step = ActionInterpolationProcessorStep(
-            fps=30.0,
-            action_horizon=1.0,
-            num_actions=50,
-            skip_static_threshold=1e-5,
         )
     """
 
     fps: float = 30.0
     """Frame rate of the input data."""
 
-    action_horizon: float = 1.0
+    duration_s: float = 1.0
     """Time duration in seconds to interpolate over."""
 
     num_actions: int = 50
-    """Number of output action points (output will have num_actions + 1 points)."""
+    """Number of output action points."""
 
-    skip_static_threshold: float = 0.0
-    """Threshold for skipping static samples. 0 = disabled."""
+    def get_config(self) -> dict[str, Any]:
+        """Returns configuration for serialization to policy_preprocessor.json."""
+        return {
+            "fps": self.fps,
+            "duration_s": self.duration_s,
+            "num_actions": self.num_actions,
+        }
 
     def __call__(self, transition: EnvTransition) -> EnvTransition:
         """
@@ -102,7 +98,7 @@ class ActionInterpolationProcessorStep(ProcessorStep):
 
         Returns:
             A new transition with interpolated actions of shape
-            (B, num_actions + 1, D) or (num_actions + 1, D).
+            (B, num_actions, D) or (num_actions, D).
         """
         transition = transition.copy()
 
@@ -110,103 +106,55 @@ class ActionInterpolationProcessorStep(ProcessorStep):
         if action is None:
             return transition
 
-        if not isinstance(action, torch.Tensor):
-            action = torch.tensor(action)
+        if isinstance(action, torch.Tensor):
+            device = action.device
+            dtype = action.dtype
+            action_np = action.cpu().numpy()
+        else:
+            device = None
+            dtype = torch.float32
+            action_np = np.asarray(action)
 
         # Handle both batched and unbatched inputs
         squeeze_batch = False
-        if action.ndim == 2:
+        if action_np.ndim == 2:
             # (T, D) -> (1, T, D)
-            action = action.unsqueeze(0)
+            action_np = action_np[np.newaxis, ...]
             squeeze_batch = True
-        elif action.ndim != 3:
+        elif action_np.ndim != 3:
             # Unsupported shape
             return transition
 
-        B, T_in, D = action.shape
-        device = action.device
-        dtype = action.dtype
+        B, T_in, D = action_np.shape
 
         # Compute input time axis: [0, 1/fps, 2/fps, ..., (T_in-1)/fps]
-        t_in = torch.arange(T_in, device=device, dtype=dtype) / self.fps
+        t_in = np.arange(T_in) / self.fps
 
-        # Compute output query times: [0, ..., action_horizon] with num_actions+1 points
+        # Compute output query times: [0, ..., duration_s] with num_actions points
         # Clamp to available time range
-        max_time = t_in[-1].item()
-        end_time = min(self.action_horizon, max_time)
-        t_out = torch.linspace(0, end_time, self.num_actions + 1, device=device, dtype=dtype)
+        max_time = t_in[-1]
+        end_time = min(self.duration_s, max_time)
+        t_out = np.linspace(0, end_time, self.num_actions)
 
-        # Linear interpolation
-        interpolated = self._linear_interpolate(action, t_in, t_out)
+        # Interpolate each batch using scipy interp1d
+        interpolated_list = []
+        for b in range(B):
+            # interp1d along time axis (axis=0)
+            interp_func = interp1d(t_in, action_np[b], axis=0, kind='linear', fill_value='extrapolate')
+            interpolated_list.append(interp_func(t_out))
 
-        # Check for static samples if threshold is set
-        if self.skip_static_threshold > 0:
-            # Check if first action delta is below threshold
-            # This marks the sample for potential filtering by downstream code
-            delta = (interpolated[:, 1] - interpolated[:, 0]).abs().max(dim=-1).values
-            is_static = delta < self.skip_static_threshold
-            transition["is_static_sample"] = is_static.squeeze(0) if squeeze_batch else is_static
+        interpolated_np = np.stack(interpolated_list, axis=0)  # (B, num_actions, D)
 
         if squeeze_batch:
-            interpolated = interpolated.squeeze(0)
+            interpolated_np = interpolated_np.squeeze(0)
+
+        # Convert back to torch tensor
+        interpolated = torch.from_numpy(interpolated_np).to(dtype=dtype)
+        if device is not None:
+            interpolated = interpolated.to(device)
 
         transition[TransitionKey.ACTION] = interpolated
         return transition
-
-    def _linear_interpolate(
-        self,
-        values: torch.Tensor,
-        t_in: torch.Tensor,
-        t_out: torch.Tensor,
-    ) -> torch.Tensor:
-        """
-        Perform linear interpolation.
-
-        Args:
-            values: Input values of shape (B, T_in, D)
-            t_in: Input time points of shape (T_in,)
-            t_out: Output query times of shape (T_out,)
-
-        Returns:
-            Interpolated values of shape (B, T_out, D)
-        """
-        B, T_in, D = values.shape
-        T_out = t_out.shape[0]
-
-        # Find indices for interpolation
-        # For each t_out, find the largest t_in that is <= t_out
-        # Using searchsorted: returns index where t_out would be inserted
-        indices = torch.searchsorted(t_in, t_out, right=True) - 1
-        indices = indices.clamp(0, T_in - 2)  # Ensure valid range for interpolation
-
-        # Get left and right indices
-        idx_left = indices
-        idx_right = (indices + 1).clamp(max=T_in - 1)
-
-        # Get corresponding time values
-        t_left = t_in[idx_left]  # (T_out,)
-        t_right = t_in[idx_right]  # (T_out,)
-
-        # Compute interpolation weights
-        # Handle edge case where t_left == t_right
-        dt = t_right - t_left
-        dt = torch.where(dt == 0, torch.ones_like(dt), dt)
-        weights = (t_out - t_left) / dt  # (T_out,)
-        weights = weights.clamp(0, 1)
-
-        # Gather values at left and right indices
-        # values: (B, T_in, D), indices: (T_out,)
-        idx_left_expanded = idx_left.unsqueeze(0).unsqueeze(-1).expand(B, -1, D)
-        idx_right_expanded = idx_right.unsqueeze(0).unsqueeze(-1).expand(B, -1, D)
-
-        v_left = torch.gather(values, 1, idx_left_expanded)  # (B, T_out, D)
-        v_right = torch.gather(values, 1, idx_right_expanded)  # (B, T_out, D)
-
-        # Linear interpolation: v = v_left + weights * (v_right - v_left)
-        weights = weights.unsqueeze(0).unsqueeze(-1)  # (1, T_out, 1)
-        interpolated = v_left + weights * (v_right - v_left)
-
-        return interpolated
 
     def transform_features(
         self, features: dict[PipelineFeatureType, dict[str, PolicyFeature]]
@@ -214,19 +162,19 @@ class ActionInterpolationProcessorStep(ProcessorStep):
         """
         Update action feature shape to reflect interpolated output.
 
-        The time dimension changes from T_in to num_actions + 1.
+        The time dimension changes from T_in to num_actions.
         """
         features = {k: dict(v) for k, v in features.items()}
 
         action_features = features.get(PipelineFeatureType.ACTION, {})
         for key, pf in action_features.items():
             if pf.type == FeatureType.ACTION:
-                # Update shape: last dim stays same, time dim becomes num_actions + 1
+                # Update shape: last dim stays same, time dim becomes num_actions
                 old_shape = pf.shape
                 if len(old_shape) >= 1:
                     # Assume shape is (D,) for single action or (T, D) for chunk
-                    # Output will be (num_actions + 1, D)
-                    new_shape = (self.num_actions + 1, old_shape[-1])
+                    # Output will be (num_actions, D)
+                    new_shape = (self.num_actions, old_shape[-1])
                     action_features[key] = PolicyFeature(type=pf.type, shape=new_shape)
 
         features[PipelineFeatureType.ACTION] = action_features
