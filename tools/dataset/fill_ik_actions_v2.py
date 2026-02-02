@@ -95,17 +95,39 @@ class IKServiceCaller:
         return self.result
 
 
-def create_action_computer(ik_caller: IKServiceCaller):
+def create_action_computer(ik_caller: IKServiceCaller, src_dataset: LeRobotDataset):
     """Create a callable that computes new action values with IK-filled joint angles"""
     stats = {"success": 0, "failed": 0}
 
+    # Pre-load all actions directly from parquet files (much faster)
+    logger.info("Pre-loading all actions from parquet files")
+    import pandas as pd
+    from lerobot.datasets.utils import DATA_DIR
+
+    all_actions = []
+    data_dir = src_dataset.root / DATA_DIR
+    parquet_files = sorted(data_dir.glob("*/*.parquet"))
+
+    for parquet_file in parquet_files:
+        df = pd.read_parquet(parquet_file)
+        for _, row in df.iterrows():
+            action = np.array(row["action"], dtype=np.float32)
+            all_actions.append(action)
+
+    logger.info(f"Loaded {len(all_actions)} actions")
+
+    frame_counter = {"count": 0}
+
     def compute_action(frame_dict: dict, ep_idx: int, frame_idx: int) -> np.ndarray:
+        # Use pre-loaded action
+        action = all_actions[frame_counter["count"]].copy()
+        frame_counter["count"] += 1
+
         cur_joint = np.array(frame_dict["observation.state"][0:7], dtype=np.float32)
-        tar_pose = np.array(frame_dict["action"][0:7], dtype=np.float32)
+        tar_pose = action[0:7]
 
         tar_joint = ik_caller.call_sync(tar_pose, cur_joint)
 
-        action = np.array(frame_dict["action"], dtype=np.float32)
         if tar_joint is not None:
             action[8:15] = tar_joint
             stats["success"] += 1
@@ -146,18 +168,38 @@ def fill_ik_actions(
         logger.info(f"Loading source dataset from {source_path}")
         src_dataset = LeRobotDataset(repo_id=source_path.name, root=source_path)
 
-        action_computer = create_action_computer(ik_caller)
+        action_computer = create_action_computer(ik_caller, src_dataset)
 
         logger.info(f"Processing dataset and filling action[8:15] with IK values")
+
+        # Create new action feature info
+        new_action_feature = src_dataset.meta.features["action"].copy()
+
         new_dataset = modify_features(
             dataset=src_dataset,
             add_features={
-                "action": (action_computer, src_dataset.meta.features["action"])
+                "action_new": (action_computer, new_action_feature)
             },
             remove_features="action",
             output_dir=output_path,
             repo_id=repo_id,
         )
+
+        # Rename action_new back to action
+        logger.info("Renaming action_new to action")
+        import pandas as pd
+        from lerobot.datasets.utils import DEFAULT_DATA_PATH
+
+        data_dir = new_dataset.root / "data"
+        for parquet_file in sorted(data_dir.glob("*/*.parquet")):
+            df = pd.read_parquet(parquet_file)
+            df = df.rename(columns={"action_new": "action"})
+            df.to_parquet(parquet_file, index=False)
+
+        # Update features in info.json
+        new_dataset.meta.features["action"] = new_dataset.meta.features.pop("action_new")
+        from lerobot.datasets.utils import write_info
+        write_info(new_dataset.meta.info, new_dataset.root)
 
         logger.info(f"IK success: {action_computer.stats['success']}, failed: {action_computer.stats['failed']}")
         logger.info(f"Created dataset with {new_dataset.meta.total_episodes} episodes, {new_dataset.meta.total_frames} frames")

@@ -44,11 +44,12 @@ JointState: Any = None
 Int32Msg: Any = None
 BoolMsg: Any = None
 MotionJoints: Any = None
+JSONService: Any = None
 
 
 def _import_ros2():
     """Lazy import ROS2 dependencies."""
-    global rclpy, Node, PoseStamped, JointState, Int32Msg, BoolMsg, MotionJoints
+    global rclpy, Node, PoseStamped, JointState, Int32Msg, BoolMsg, MotionJoints, JSONService
 
     if rclpy is not None:
         return
