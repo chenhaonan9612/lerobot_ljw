@@ -40,7 +40,7 @@ Example config file (my_config.py):
     FEATURE_MODIFICATIONS = {}
 
 Usage:
-    python examples/dataset/convert_dataset_with_processors.py \
+    python tools/dataset/convert_dataset_with_processors.py \
         --source-path /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_Transformed_dimen \
         --output-path /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_Transformed_dimen_rel2 \
         --repo-id tianqirobotic/Pick_Water_V1_Labled_Transformed_dimen_rel2 \

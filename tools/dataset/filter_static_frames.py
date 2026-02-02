@@ -27,12 +27,12 @@ Uses LeRobotDataset.create() + add_frame() + save_episode() API to properly
 rebuild the dataset with all metadata automatically computed.
 
 Usage:
-    python -m lerobot.scripts.filter_static_frames \\
-        --source-path /path/to/source/dataset \\
-        --output-path /path/to/output/dataset \\
-        --repo-id user/filtered_dataset \\
-        --threshold 1e-5 \\
-        [--action-key action] \\
+    python tools/dataset/filter_static_frames.py \
+        --source-path /home/ljw/VLA_DATA/tianqirobotic/Pick_Water_Miracle \
+        --output-path /home/ljw/VLA_DATA/tianqirobotic/Pick_Water_Miracle_filtered_static \
+        --repo-id tianqirobotic/Pick_Water_Miracle \
+        --threshold 1e-5 \
+        [--action-key action] \
         [--force]
 """
 
