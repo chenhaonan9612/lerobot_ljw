@@ -132,8 +132,18 @@ def main():
             if has_joints:
                 joint_action = {k: recorded_action[k] for k in joint_keys}
                 # Add gripper if present
-                if "gripper.pos" in recorded_action:
-                    joint_action["gripper.pos"] = recorded_action["gripper.pos"]
+                # Add hand control based on hand_mode
+                if args.hand_mode == "hand_joint" and obs_states is not None:
+                    # Extract hand_joint from observation.state[15:22]
+                    obs_state = obs_states[idx][OBS_STATE]
+                    hand_joint_values = obs_state[15:22]
+                    for i, name in enumerate(hand_joint_names):
+                        joint_action[name] = float(hand_joint_values[i])
+                else:
+                    # Use hand_state (grasp type 1-6)
+                    hand_state_key = f"{arm}_hand_state"
+                    if hand_state_key in recorded_action:
+                        joint_action[hand_state_key] = recorded_action[hand_state_key]
                 robot.send_action(joint_action)
             else:
                 logging.warning(f"Frame {idx}: Missing joint position keys")
