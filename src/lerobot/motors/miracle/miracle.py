@@ -205,6 +205,23 @@ class MiracleMotorsBus(MotorsBus):
 
         return self.ros2_manager.send_hand_command(grasp_type)
 
+    def send_hand_state(self, joint_angles: list, speed: list | None = None, torque_limit: list | None = None) -> bool:
+        """
+        Send hand joint angles directly via ROS2 Service.
+
+        Args:
+            joint_angles: 7 joint angles for the hand
+            speed: Speed values for each joint (default: [200, 255, 200, 200, 200, 200, 200])
+            torque_limit: Torque limit for each joint (default: [80, 80, 80, 80, 80, 80, 80])
+
+        Returns:
+            True if command was successful
+        """
+        if not self._is_connected:
+            raise RuntimeError("Miracle motor bus is not connected")
+
+        return self.ros2_manager.send_hand_state(joint_angles, speed, torque_limit)
+
     def read(self) -> dict[str, float]:
         """Read current joint positions."""
         return self.sync_read("Present_Position")
