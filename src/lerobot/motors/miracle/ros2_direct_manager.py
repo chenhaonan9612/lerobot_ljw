@@ -507,10 +507,16 @@ class ROS2DirectManager:
         return True
 
     def send_hand_state(self, joint_angles: list, speed: list | None = None, torque_limit: list | None = None) -> bool:
-        """Send hand joint angles directly."""
+        """Send hand joint angles (fire and forget for compatibility)."""
         if not self._node:
             return False
-        return self._node.send_hand_state(joint_angles, speed, torque_limit)
+
+        # Run in background thread to avoid blocking
+        def _send():
+            self._node.send_hand_state(joint_angles, speed, torque_limit)
+
+        threading.Thread(target=_send, daemon=True).start()
+        return True
 
     def is_alive(self) -> bool:
         """Check if manager is running."""
