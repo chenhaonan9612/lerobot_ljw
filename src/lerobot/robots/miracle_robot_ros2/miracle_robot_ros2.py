@@ -320,15 +320,23 @@ class MiracleRobotROS2(Robot):
 
             # Handle hand_state command
             t0 = time.perf_counter()
-            hand_state_key = f"{arm}_hand_state"
-            if hand_state_key in action:
-                hand_state = int(action[hand_state_key])
-                if 1 <= hand_state <= 6:
-                    try:
-                        self.buses[arm].send_hand_command(hand_state)
-                    except Exception as e:
-                        logging.error(f"[send_action] send_hand_command failed: {e}", exc_info=True)
-                result[hand_state_key] = hand_state
+            hand_joint_names = get_hand_joint_names(arm)
+            if all(name in action for name in hand_joint_names):
+                joint_angles = [float(action[name]) for name in hand_joint_names]
+                try:
+                    self.buses[arm].send_hand_state(joint_angles)
+                except Exception as e:
+                    logging.error(f"[send_action] send_hand_state failed: {e}", exc_info=True)
+            else:
+                hand_state_key = f"{arm}_hand_state"
+                if hand_state_key in action:
+                    hand_state = int(action[hand_state_key])
+                    if 1 <= hand_state <= 6:
+                        try:
+                            self.buses[arm].send_hand_command(hand_state)
+                        except Exception as e:
+                            logging.error(f"[send_action] send_hand_command failed: {e}", exc_info=True)
+                    result[hand_state_key] = hand_state
             t_hand = time.perf_counter() - t0
 
             t_total = time.perf_counter() - t_start
