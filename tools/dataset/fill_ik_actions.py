@@ -131,6 +131,7 @@ def fill_ik_actions(
     output_path: str | Path,
     repo_id: str,
     force: bool = False,
+    max_episodes: int | None = None,
 ) -> LeRobotDataset:
     """
     Fill action[8:15] with IK-computed joint angles.
@@ -140,6 +141,7 @@ def fill_ik_actions(
         output_path: Path for output dataset
         repo_id: Repository ID for new dataset
         force: Overwrite existing output if True
+        max_episodes: Maximum number of episodes to process (None = all episodes)
 
     Returns:
         Newly created LeRobotDataset with IK-filled actions
@@ -196,8 +198,14 @@ def fill_ik_actions(
         ik_success = 0
         ik_failed = 0
 
+        # Determine number of episodes to process
+        num_episodes = src_dataset.meta.total_episodes
+        if max_episodes is not None:
+            num_episodes = min(max_episodes, num_episodes)
+            logger.info(f"Processing first {num_episodes} episodes (out of {src_dataset.meta.total_episodes} total)")
+
         # Process each episode
-        for ep_idx in tqdm(range(src_dataset.meta.total_episodes), desc="Processing episodes"):
+        for ep_idx in tqdm(range(num_episodes), desc="Processing episodes"):
             ep_info = src_dataset.meta.episodes[ep_idx]
             ep_start = ep_info["dataset_from_index"]
             ep_end = ep_info["dataset_to_index"]
@@ -310,6 +318,12 @@ def main():
         action="store_true",
         help="Overwrite output if exists",
     )
+    parser.add_argument(
+        "--max-episodes",
+        type=int,
+        default=None,
+        help="Maximum number of episodes to process (default: all)",
+    )
 
     args = parser.parse_args()
 
@@ -318,6 +332,7 @@ def main():
         output_path=args.output_path,
         repo_id=args.repo_id,
         force=args.force,
+        max_episodes=args.max_episodes,
     )
 
     print(f"\nConversion complete!")
