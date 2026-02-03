@@ -357,7 +357,7 @@ class ROS2DirectNode:
                 "joint_angles": joint_angles,
                 "speed": speed,
                 "torque_limit": torque_limit,
-                "emodiment": True
+                "embodiment": True
             }
         }
 
