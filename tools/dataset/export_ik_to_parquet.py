@@ -32,6 +32,7 @@ import json
 import logging
 import shutil
 import threading
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -177,6 +178,7 @@ def export_ik_to_parquet(
         total_frames = 0
         ik_success = 0
         ik_failed = 0
+        total_ik_time = 0.0
 
         # Determine number of episodes to process
         num_episodes = src_dataset.meta.total_episodes
@@ -204,8 +206,11 @@ def export_ik_to_parquet(
                 cur_joint = frame["observation.state"][0:7].numpy()
                 tar_pose = frame["action"][0:7].numpy()
 
-                # Call IK service
+                # Call IK service with timing
+                start_time = time.time()
                 tar_joint = ik_caller.call_sync(tar_pose, cur_joint, timeout=5.0)
+                elapsed_time = time.time() - start_time
+                total_ik_time += elapsed_time
 
                 # Build row data
                 frame_idx = global_idx - ep_start
@@ -214,12 +219,14 @@ def export_ik_to_parquet(
                     for i, val in enumerate(tar_joint):
                         row[f"tar_joint_{i}"] = val
                     ik_success += 1
+                    logger.info(f"Episode {ep_idx}, Frame {frame_idx}: IK success in {elapsed_time*1000:.2f}ms")
                 else:
                     # Fill with zeros on failure
                     row = {"frame_index": frame_idx}
                     for i in range(7):
                         row[f"tar_joint_{i}"] = 0.0
                     ik_failed += 1
+                    logger.warning(f"Episode {ep_idx}, Frame {frame_idx}: IK failed after {elapsed_time*1000:.2f}ms")
 
                 episode_data.append(row)
                 total_frames += 1
@@ -231,6 +238,7 @@ def export_ik_to_parquet(
 
         logger.info(f"Processed {total_frames} frames across {num_episodes} episodes")
         logger.info(f"IK success: {ik_success}, IK failed: {ik_failed}")
+        logger.info(f"Total IK time: {total_ik_time:.2f}s, Average: {total_ik_time/total_frames*1000:.2f}ms per frame")
         logger.info(f"Output saved to: {output_dir}")
 
     finally:

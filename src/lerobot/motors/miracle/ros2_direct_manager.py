@@ -356,7 +356,8 @@ class ROS2DirectNode:
             "parameters": {
                 "joint_angles": joint_angles,
                 "speed": speed,
-                "torque_limit": torque_limit
+                "torque_limit": torque_limit,
+                "emodiment": True
             }
         }
 
@@ -482,6 +483,8 @@ class ROS2DirectManager:
             pose = pose.tolist()
 
         self._node.send_pose_command(pose)
+        #TODO:self._node.send_pose_command(pose)可以返回control_joint，把这个等待返回改成异步，数据放到一个独立的缓存里面或者文件里面，数据采完后再额外用一个脚本将额外存的control_joint放到数据集里面。
+        #ros2需要返回control_pose和control_joint，control_pose用于确认control_joint
         return {"control_joint": np.zeros(7, dtype=np.float32)}
 
     def send_joint_command(self, joint_positions: np.ndarray | list) -> bool:
