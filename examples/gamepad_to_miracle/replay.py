@@ -53,7 +53,7 @@ def main():
     parser.add_argument("--episode-idx", type=int, nargs='+', default=[0],
                         help="Episode index(es) to replay. Can be single value, multiple values, or range like '0 1 2' or use --episode-range")
     parser.add_argument("--episode-range", type=str, default=None,
-                        help="Episode range to replay, e.g., '0-5' replays episodes 0,1,2,3,4,5")
+                        help="Episode range to replay, e.g., '0-510' replays episodes 0,1,2,3,4,5")
     parser.add_argument("--loop", action="store_true", help="Loop replay continuously")
     args = parser.parse_args()
 
@@ -138,11 +138,9 @@ def main():
 
                             # Add hand control based on hand_mode
                             if args.hand_mode == "hand_joint" and obs_states is not None:
-                                # Extract hand_joint from observation.state[15:22]
-                                obs_state = obs_states[idx][OBS_STATE]
-                                hand_joint_values = obs_state[15:22]
+
                                 for i, name in enumerate(hand_joint_names):
-                                    pose_action[name] = float(hand_joint_values[i])
+                                    joint_action[name] = recorded_action[name]
                             else:
                                 # Use hand_state (grasp type 1-6)
                                 hand_state_key = f"{arm}_hand_state"
@@ -161,11 +159,9 @@ def main():
                             joint_action = {k: recorded_action[k] for k in joint_keys}
                             # Add hand control based on hand_mode
                             if args.hand_mode == "hand_joint" and obs_states is not None:
-                                # Extract hand_joint from observation.state[15:22]
-                                obs_state = obs_states[idx][OBS_STATE]
-                                hand_joint_values = obs_state[15:22]
+
                                 for i, name in enumerate(hand_joint_names):
-                                    joint_action[name] = float(hand_joint_values[i])
+                                    joint_action[name] = recorded_action[name]
                             else:
                                 # Use hand_state (grasp type 1-6)
                                 hand_state_key = f"{arm}_hand_state"
