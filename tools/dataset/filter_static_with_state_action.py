@@ -189,6 +189,7 @@ def filter_static_with_state_action(
     repo_id: str,
     threshold: float = 1e-5,
     max_episodes: int | None = None,
+    max_episode_length: int | None = None,
     force: bool = False,
 ) -> LeRobotDataset:
     """
@@ -204,6 +205,7 @@ def filter_static_with_state_action(
         repo_id: Repository ID for new dataset.
         threshold: Threshold for static frame detection.
         max_episodes: Maximum number of episodes to process. If None, process all.
+        max_episode_length: Maximum episode length. Episodes exceeding this are skipped.
         force: Overwrite existing output if True.
 
     Returns:
@@ -265,6 +267,11 @@ def filter_static_with_state_action(
         ep_length = ep_end - ep_start
 
         if ep_length == 0:
+            continue
+
+        # Skip episodes that exceed max_episode_length
+        if max_episode_length is not None and ep_length > max_episode_length:
+            logger.info(f"Skipping episode {ep_idx}: length {ep_length} exceeds max {max_episode_length}")
             continue
 
         # Load all actions and states for this episode
@@ -411,6 +418,12 @@ def main():
         help="Maximum number of episodes to process (default: all)",
     )
     parser.add_argument(
+        "--max-episode-length",
+        type=int,
+        default=5000,
+        help="Maximum episode length. Episodes exceeding this are skipped (default: 5000)",
+    )
+    parser.add_argument(
         "--force",
         action="store_true",
         help="Overwrite the output directory if it already exists",
@@ -424,6 +437,7 @@ def main():
         repo_id=args.repo_id,
         threshold=args.threshold,
         max_episodes=args.max_episodes,
+        max_episode_length=args.max_episode_length,
         force=args.force,
     )
 
