@@ -44,12 +44,14 @@ class DimensionSelectorProcessorStep(ProcessorStep):
 
     This processor step slices tensors to keep only the specified dimensions.
     It can apply to multiple keys in the transition, handling nested keys like "observation.state".
-    It supports different dimensions for different targets.
+    It supports different dimensions for different targets, including multiple ranges that get concatenated.
 
     Args:
         start_dim: Default starting dimension index (inclusive) if not specified in target config.
         end_dim: Default ending dimension index (exclusive) if not specified in target config.
-        targets: List of keys or Dictionary mapping keys to specific config (start_dim, end_dim).
+        targets: List of keys or Dictionary mapping keys to specific config.
+                 Config can be a single dict {"start_dim": x, "end_dim": y} or a list of dicts
+                 [{"start_dim": 0, "end_dim": 7}, {"start_dim": 14, "end_dim": 21}] for concatenation.
                  Defaults to ["action", "observation.state"] using default start/end dims.
 
     Examples:
@@ -63,27 +65,45 @@ class DimensionSelectorProcessorStep(ProcessorStep):
                 "observation.state": {"start_dim": 0, "end_dim": 14}
             }
         )
+
+        # Select and concatenate multiple dimension ranges
+        step = DimensionSelectorProcessorStep(
+            targets={
+                "action": [{"start_dim": 0, "end_dim": 7}, {"start_dim": 14, "end_dim": 21}],
+                "observation.state": {"start_dim": 0, "end_dim": 7}
+            }
+        )
     """
 
     start_dim: int = 0
     end_dim: int | None = None
-    targets: dict[str, dict[str, int] | None] | list[str] | None = None
+    targets: dict[str, dict[str, int] | list[dict[str, int]] | None] | list[str] | None = None
+
+    _normalized_targets: dict[str, list[dict[str, int]]] | None = None
 
     def __post_init__(self):
-        if self.targets is None:
-            self.targets = ["action", OBS_STATE]
-        
-        # Normalize targets to dict format
-        if isinstance(self.targets, list):
-            self.targets = {k: {} for k in self.targets}
-        
-        # Ensure values are dicts (handle None if user passed {"key": None})
-        self.targets = {k: (v if v is not None else {}) for k, v in self.targets.items()}
+        targets = self.targets
+        if targets is None:
+            targets = ["action", OBS_STATE]
+
+        if isinstance(targets, list):
+            targets = {k: {} for k in targets}
+
+        normalized: dict[str, list[dict[str, int]]] = {}
+        for k, v in targets.items():
+            if v is None:
+                normalized[k] = [{}]
+            elif isinstance(v, dict):
+                normalized[k] = [v]
+            else:
+                normalized[k] = v
+        self._normalized_targets = normalized
 
 
     def __call__(self, transition: EnvTransition) -> EnvTransition:
         """
-        Slices the specified tensors in the transition to the dimension range.
+        Slices the specified tensors in the transition to the dimension range(s).
+        If multiple ranges are specified, they are concatenated in order.
 
         Args:
             transition: The environment transition dictionary.
@@ -91,13 +111,13 @@ class DimensionSelectorProcessorStep(ProcessorStep):
         Returns:
             Modified transition with sliced tensors.
         """
-        for target, config in self.targets.items():
-            start = config.get("start_dim", self.start_dim)
-            end = config.get("end_dim", self.end_dim)
-            self._slice_target(transition, target, start, end)
+        if self._normalized_targets is None:
+            return transition
+        for target, config_list in self._normalized_targets.items():
+            self._slice_target(transition, target, config_list)
         return transition
 
-    def _slice_target(self, data: Any, target: str, start_dim: int, end_dim: int | None):
+    def _slice_target(self, data: Any, target: str, config_list: list[dict[str, int]]):
         parts = target.split(".")
         current = data
 
@@ -154,11 +174,23 @@ class DimensionSelectorProcessorStep(ProcessorStep):
             if tensor1.ndim == 0:
                  return
 
-            # Slice
-            if end_dim is None:
-                sliced = tensor1[..., start_dim:]
+            # Slice and concatenate multiple ranges
+            sliced_parts = []
+            for config in config_list:
+                start_dim = config.get("start_dim", self.start_dim)
+                end_dim = config.get("end_dim", self.end_dim)
+
+                if end_dim is None:
+                    sliced_part = tensor1[..., start_dim:]
+                else:
+                    sliced_part = tensor1[..., start_dim : end_dim]
+                sliced_parts.append(sliced_part)
+
+            # Concatenate along the last dimension
+            if len(sliced_parts) == 1:
+                sliced = sliced_parts[0]
             else:
-                sliced = tensor1[..., start_dim : end_dim]
+                sliced = torch.cat(sliced_parts, dim=-1)
 
             current[actual_key] = sliced
 
@@ -178,44 +210,42 @@ class DimensionSelectorProcessorStep(ProcessorStep):
         """
         new_features = dict(features)
 
-        for target, config in self.targets.items():
-            start = config.get("start_dim", self.start_dim)
-            end = config.get("end_dim", self.end_dim)
-            
+        if self._normalized_targets is None:
+            return new_features
+
+        for target, config_list in self._normalized_targets.items():
             parts = target.split(".")
-            
+
             # Determine FeatureType and feature name
             if parts[0] == "action":
                 ft_type = PipelineFeatureType.ACTION
-                ft_name = "action" # Usually action is just "action" in features dict key?
-                # Actually pipeline features are structure: {ACTION: {"action": ...}, OBSERVATION: {"state": ...}}
-                pass
+                ft_name = "action"
             elif parts[0] == "observation":
                 ft_type = PipelineFeatureType.OBSERVATION
-                # ft_name is the rest
                 ft_name = ".".join(parts[1:])
             else:
                 continue
 
             if ft_type in new_features:
-                # Determine the feature key to look up
-                # For ACTION: key is "action"
-                # For OBSERVATION: key could be "state" or "observation.state" depending on how features are stored
                 feature_key = ft_name
 
-                # Try the short name first (e.g., "state"), then the full name (e.g., "observation.state")
                 if feature_key not in new_features[ft_type]:
-                    # Try full target name for observation features
                     if ft_type == PipelineFeatureType.OBSERVATION:
-                        feature_key = target  # e.g., "observation.state"
+                        feature_key = target
 
                 if feature_key in new_features[ft_type]:
                     feature = new_features[ft_type][feature_key]
                     if len(feature.shape) > 0:
                         original_dim = feature.shape[-1]
-                        
-                        target_end = end if end is not None else original_dim
-                        new_dim = target_end - start
+
+                        # Calculate total new dimension from all ranges
+                        new_dim = 0
+                        for config in config_list:
+                            start = config.get("start_dim", self.start_dim)
+                            end = config.get("end_dim", self.end_dim)
+                            target_end = end if end is not None else original_dim
+                            new_dim += target_end - start
+
                         new_shape = feature.shape[:-1] + (new_dim,)
                         new_features[ft_type][feature_key] = PolicyFeature(
                             type=feature.type, shape=new_shape

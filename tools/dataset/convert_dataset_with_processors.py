@@ -41,10 +41,10 @@ Example config file (my_config.py):
 
 Usage:
     python tools/dataset/convert_dataset_with_processors.py \
-        --source-path /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_Transformed_dimen \
-        --output-path /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_Transformed_dimen_rel2 \
-        --repo-id tianqirobotic/Pick_Water_V1_Labled_Transformed_dimen_rel2 \
-        --config /home/lijiawei/VLA_PROJECTS/lerobotpiper/examples/dataset/configs/multi_step_example.py \
+        --source-path /home/ljw/VLA_DATA/tianqirobotic/Pick_Water_Miracle_filter_static_v1 \
+        --output-path /home/ljw/VLA_DATA/tianqirobotic/Pick_Water_Miracle_filter_static_v1_dimen \
+        --repo-id tianqirobotic/Pick_Water_Miracle_filter_static_v1_dimen \
+        --config /home/ljw/projects/lerobotpiper/tools/dataset/configs/multi_step_example.py \
         [--force]
 """
 
@@ -207,8 +207,13 @@ def _fix_names_for_dimension_selectors(
             default_end = proc.end_dim
 
             for target, target_config in targets.items():
-                start_dim = target_config.get("start_dim", default_start)
-                end_dim = target_config.get("end_dim", default_end)
+                # Normalize to list format (handle both single dict and list of dicts)
+                if target_config is None:
+                    config_list = [{}]
+                elif isinstance(target_config, dict):
+                    config_list = [target_config]
+                else:
+                    config_list = target_config
 
                 # Determine the feature key in output_features
                 if target == "action":
@@ -222,10 +227,15 @@ def _fix_names_for_dimension_selectors(
                 if feat_key in output_features and feat_key in source_features:
                     src_names = source_features[feat_key].get("names")
                     if src_names and isinstance(src_names, list):
-                        if end_dim is None:
-                            new_names = src_names[start_dim:]
-                        else:
-                            new_names = src_names[start_dim:end_dim]
+                        # Collect names from all ranges and concatenate
+                        new_names = []
+                        for config in config_list:
+                            start_dim = config.get("start_dim", default_start)
+                            end_dim = config.get("end_dim", default_end)
+                            if end_dim is None:
+                                new_names.extend(src_names[start_dim:])
+                            else:
+                                new_names.extend(src_names[start_dim:end_dim])
                         output_features[feat_key]["names"] = new_names
 
     return output_features
