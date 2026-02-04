@@ -30,10 +30,21 @@ PROCESSORS = [
     #     }
     # ),
     # Step 2: Select specific dimensions
+    # Single range example:
+    # DimensionSelectorProcessorStep(
+    #     targets={
+    #         "action": {"start_dim": 8, "end_dim": None},
+    #         "observation.state": {"start_dim": 0, "end_dim": 7},
+    #     }
+    # ),
+    # Multiple ranges example (concatenates dimensions 0-7 and 14-21):
     DimensionSelectorProcessorStep(
         targets={
-            "action": {"start_dim": 7, "end_dim": None},
-            "observation.state": {"start_dim": 0, "end_dim": 7},
+            "action": {"start_dim": 8, "end_dim": None},
+            "observation.state": [
+                {"start_dim": 0, "end_dim": 7},
+                {"start_dim": 14, "end_dim": 21}
+            ],
         }
     ),
     # AbsoluteToRelativeActionProcessorStep()
