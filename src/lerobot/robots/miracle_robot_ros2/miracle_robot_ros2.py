@@ -193,7 +193,11 @@ class MiracleRobotROS2(Robot):
         return bool(np.any(np.abs(ee_pose - self._last_sent_action[arm]) > threshold))
 
     def get_observation(self) -> dict[str, Any]:
-        """Get current observation from robot via ROS2 Service."""
+        """Get current observation from robot via ROS2 Service.
+
+        When evaluation_mode is True, returns evaluation features (joint + hand + images).
+        When evaluation_mode is False (default), returns full observation features.
+        """
         if not self.is_connected:
             raise DeviceNotConnectedError(f"{self} is not connected.")
 
@@ -207,29 +211,43 @@ class MiracleRobotROS2(Robot):
             for i, name in enumerate(joint_names):
                 obs_dict[f"{name}.pos"] = float(positions[i])
 
-            ee = state["cur_ee_pose"]
-            obs_dict[f"{arm}_ee_pos.x"] = float(ee[0])
-            obs_dict[f"{arm}_ee_pos.y"] = float(ee[1])
-            obs_dict[f"{arm}_ee_pos.z"] = float(ee[2])
-            obs_dict[f"{arm}_ee_quat.x"] = float(ee[3])
-            obs_dict[f"{arm}_ee_quat.y"] = float(ee[4])
-            obs_dict[f"{arm}_ee_quat.z"] = float(ee[5])
-            obs_dict[f"{arm}_ee_quat.w"] = float(ee[6])
-
             # Hand joint positions
             hand_joint = state.get("cur_hand_joint", np.zeros(7))
             hand_joint_names = get_hand_joint_names(arm)
             for i, name in enumerate(hand_joint_names):
                 obs_dict[name] = float(hand_joint[i])
 
-            # Current grasp type
-            obs_dict[f"{arm}_cur_grasp_type"] = int(state.get("cur_grasp_type", 0))
+            # Only include EE pose and grasp type when NOT in evaluation mode
+            if not self.evaluation_mode:
+                ee = state["cur_ee_pose"]
+                obs_dict[f"{arm}_ee_pos.x"] = float(ee[0])
+                obs_dict[f"{arm}_ee_pos.y"] = float(ee[1])
+                obs_dict[f"{arm}_ee_pos.z"] = float(ee[2])
+                obs_dict[f"{arm}_ee_quat.x"] = float(ee[3])
+                obs_dict[f"{arm}_ee_quat.y"] = float(ee[4])
+                obs_dict[f"{arm}_ee_quat.z"] = float(ee[5])
+                obs_dict[f"{arm}_ee_quat.w"] = float(ee[6])
+
+                # Current grasp type
+                obs_dict[f"{arm}_cur_grasp_type"] = int(state.get("cur_grasp_type", 0))
 
         # Capture camera images
         for cam_key, cam in self.cameras.items():
             obs_dict[cam_key] = cam.get_latest_frame(timeout_ms=100)
 
         return obs_dict
+
+    def get_evaluation_observation(self) -> dict[str, Any]:
+        """Get current observation for evaluation (convenience method).
+
+        Temporarily enables evaluation_mode, gets observation, then restores original mode.
+        """
+        original_mode = self.evaluation_mode
+        self.evaluation_mode = True
+        try:
+            return self.get_observation()
+        finally:
+            self.evaluation_mode = original_mode
 
     def send_action(self, action: dict[str, Any]) -> dict[str, Any]:
         """

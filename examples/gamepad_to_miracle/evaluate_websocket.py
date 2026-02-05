@@ -7,13 +7,14 @@
 支持 pose 和 joint 控制模式。
 
 Usage:
-    python evaluate_websocket.py --host 111.2.199.31 --port 2313 --control-mode joint
+    python /home/niic/lijiawei/lerobotpiper/examples/gamepad_to_miracle/evaluate_websocket.py --host 111.2.199.31 --port 2313 --control-mode joint
 """
 
 import argparse
 import logging
 
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
+from lerobot.cameras.realsense.configuration_realsense import RealSenseCameraConfig
 from lerobot.datasets.pipeline_features import aggregate_pipeline_dataset_features, create_initial_features
 from lerobot.datasets.utils import combine_feature_dicts
 from lerobot.datasets.video_utils import VideoEncodingManager
@@ -83,7 +84,11 @@ def main():
         arm_namespace=args.arm,
         use_both_arms=False,
         control_mode=args.control_mode,
-        cameras={},
+        cameras= {
+            "front": RealSenseCameraConfig(serial_number_or_name="235422302068", width=640, height=480, fps=args.fps),
+            "wrist": RealSenseCameraConfig(serial_number_or_name="323622273001", width=640, height=480, fps=args.fps),
+            # "body": RealSenseCameraConfig(serial_number_or_name="234222302181", width=640, height=480, fps=args.fps),
+        },
     )
 
     # Initialize robot
@@ -127,11 +132,11 @@ def main():
             aggregate_pipeline_dataset_features(
                 pipeline=robot_observation_processor,
                 initial_features=create_initial_features(observation=robot.evaluation_features),
-                use_videos=False,
+                use_videos=True,
             ),
         ),
         robot_type=robot.name,
-        use_videos=False,
+        use_videos=True,
     )
 
     # 创建 WebSocket Policy
@@ -162,6 +167,9 @@ def main():
     # Connect robot and teleoperator
     robot.connect()
     gamepad.connect()
+
+    # Enable evaluation mode - this changes get_observation() to return evaluation features
+    robot.evaluation_mode = True
 
     # Initialize keyboard listener
     listener, events = init_keyboard_listener()
