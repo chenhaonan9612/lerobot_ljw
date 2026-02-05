@@ -7,7 +7,7 @@
 支持 pose 和 joint 控制模式。
 
 Usage:
-    python evaluate_websocket.py --host <server_host> --port <server_port> --control-mode pose
+    python evaluate_websocket.py --host 111.2.199.31 --port 2313 --control-mode joint
 """
 
 import argparse
@@ -17,7 +17,7 @@ from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.datasets.pipeline_features import aggregate_pipeline_dataset_features, create_initial_features
 from lerobot.datasets.utils import combine_feature_dicts
 from lerobot.datasets.video_utils import VideoEncodingManager
-from lerobot.processor import RobotAction, RobotObservation, RobotProcessorPipeline, make_default_robot_action_processor
+from lerobot.processor import RobotAction, RobotObservation, RobotProcessorPipeline, make_default_robot_action_processor, make_default_teleop_action_processor
 from lerobot.processor.converters import (
     observation_to_transition,
     robot_action_observation_to_transition,
@@ -52,7 +52,7 @@ NUM_EPISODES = 5
 FPS = 30
 EPISODE_TIME_SEC = 60
 RESET_TIME_SEC = 5
-TASK_DESCRIPTION = "Evaluate policy on robot"
+TASK_DESCRIPTION = "Pick a bottle of IcePeak"
 
 
 def main():
@@ -105,46 +105,10 @@ def main():
     joint_limits = dict(MIRACLE_SPECS[f"{args.arm}_joint_limits"])
     joint_limits[f"{args.arm}_gripper"] = MIRACLE_SPECS["gripper_limits"]["gripper"]
 
-    # Build processor pipelines based on control mode
-    if args.control_mode == "joint":
-        # Joint mode: delta -> absolute joint angles
-        teleop_action_processor = RobotProcessorPipeline[
-            tuple[RobotAction, RobotObservation], RobotAction
-        ](
-            steps=[
-                DeltaBoundsAndSafety(
-                    max_joint_delta=0.1,
-                    max_gripper_delta=0.25,
-                ),
-                JointDeltaToAbsolute(
-                    motor_names=motor_names_with_gripper,
-                    max_delta=0.05,
-                    joint_limits=joint_limits,
-                ),
-            ],
-            to_transition=robot_action_observation_to_transition,
-            to_output=transition_to_robot_action,
-        )
-    else:
-        # Pose mode: delta -> absolute EE pose
-        teleop_action_processor = RobotProcessorPipeline[
-            tuple[RobotAction, RobotObservation], RobotAction
-        ](
-            steps=[
-                DeltaBoundsAndSafety(
-                    max_translation_delta=0.01,
-                    max_rotation_delta=4,
-                    max_gripper_delta=0.25,
-                ),
-                EEDeltaToAbsoluteWithArmPrefix(
-                    arm_namespace=args.arm,
-                    use_latched_reference=False,
-                ),
-            ],
-            to_transition=robot_action_observation_to_transition,
-            to_output=transition_to_robot_action,
-        )
-
+    
+    #evalueate dont use teleop_action_processor
+    teleop_action_processor = make_default_teleop_action_processor()
+    
     robot_action_processor = make_default_robot_action_processor()
 
     # Observation processor: pass-through
@@ -162,12 +126,7 @@ def main():
         features=combine_feature_dicts(
             aggregate_pipeline_dataset_features(
                 pipeline=robot_observation_processor,
-                initial_features=create_initial_features(observation=robot.observation_features),
-                use_videos=False,
-            ),
-            aggregate_pipeline_dataset_features(
-                pipeline=teleop_action_processor,
-                initial_features=create_initial_features(action=gamepad.action_features),
+                initial_features=create_initial_features(observation=robot.evaluation_features),
                 use_videos=False,
             ),
         ),
