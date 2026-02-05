@@ -37,6 +37,7 @@ class Robot(abc.ABC):
     Attributes:
         config_class (RobotConfig): The expected configuration class for this robot.
         name (str): The unique robot name used to identify this robot type.
+        evaluation_mode (bool): When True, get_observation() returns evaluation features (e.g., with images).
     """
 
     # Set these in ALL subclasses
@@ -54,6 +55,23 @@ class Robot(abc.ABC):
         self.calibration: dict[str, MotorCalibration] = {}
         if self.calibration_fpath.is_file():
             self._load_calibration()
+
+        # Evaluation mode flag - when True, get_observation returns evaluation features
+        self._evaluation_mode: bool = False
+
+    @property
+    def evaluation_mode(self) -> bool:
+        """Whether the robot is in evaluation mode.
+
+        When True, get_observation() will return evaluation features (typically includes images).
+        When False (default), get_observation() returns standard observation features.
+        """
+        return self._evaluation_mode
+
+    @evaluation_mode.setter
+    def evaluation_mode(self, value: bool) -> None:
+        """Set evaluation mode."""
+        self._evaluation_mode = value
 
     def __str__(self) -> str:
         return f"{self.id} {self.__class__.__name__}"
@@ -87,16 +105,20 @@ class Robot(abc.ABC):
         pass
     
     @property
-    def evaluate_features(self) -> dict:
+    def evaluation_features(self) -> dict:
         """
-        A dictionary describing the structure and types of the evaluation expected by the robot for evaluation. 
+        A dictionary describing the structure and types of features for evaluation mode.
+
+        By default, returns the same as observation_features. Subclasses can override
+        this to include additional features like images that are only needed during evaluation.
+
         Values for the dict should either be:
-            - The type of the value if it's a simple value, e.g. `float` for single proprioceptive value (a joint's position/velocity)
+            - The type of the value if it's a simple value, e.g. `float` for single proprioceptive value
             - A tuple representing the shape if it's an array-type value, e.g. `(height, width, channel)` for images
 
         Note: this property should be able to be called regardless of whether the robot is connected or not.
         """
-        pass
+        return self.observation_features
 
     @property
     @abc.abstractmethod
@@ -175,6 +197,20 @@ class Robot(abc.ABC):
         """
 
         pass
+
+    
+    def get_evaluation_observation(self) -> dict[str, Any]:
+        """
+        Retrieve the current observation from the robot for evaluation mode.
+
+        By default, returns the same as get_observation(). Subclasses can override
+        this to include additional data like images that are only needed during evaluation.
+
+        Returns:
+            dict[str, Any]: A flat dictionary representing the robot's current sensory state.
+                Its structure should match :pymeth:`evaluation_features`.
+        """
+        return self.get_observation()
 
 
     def process_info_before_action(self, info: dict[str, Any] | None) -> None:
