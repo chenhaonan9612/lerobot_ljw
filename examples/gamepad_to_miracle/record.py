@@ -19,7 +19,7 @@ Usage:
 
 import argparse
 import logging
-
+from lerobot.cameras import Cv2Rotation
 from lerobot.cameras.opencv.configuration_opencv import OpenCVCameraConfig
 from lerobot.cameras.realsense.configuration_realsense import RealSenseCameraConfig
 from lerobot.processor import RobotAction, RobotObservation, RobotProcessorPipeline, make_default_robot_action_processor
@@ -78,7 +78,7 @@ def main():
     if args.use_cameras:
         camera_config = {
             "front": RealSenseCameraConfig(serial_number_or_name="235422302068", width=640, height=480, fps=args.fps),
-            "wrist": RealSenseCameraConfig(serial_number_or_name="323622273001", width=640, height=480, fps=args.fps),
+            "wrist": RealSenseCameraConfig(serial_number_or_name="323622273001", width=640, height=480, fps=args.fps, rotation=Cv2Rotation.ROTATE_180),
             "body": RealSenseCameraConfig(serial_number_or_name="234222302181", width=640, height=480, fps=args.fps),
         }
 
