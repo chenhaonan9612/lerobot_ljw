@@ -157,13 +157,13 @@ class WebSocketPolicy(nn.Module):
                 if img.ndim == 3 and img.shape[0] in [1, 3]:
                     img = np.transpose(img, (1, 2, 0))
 
+                # 先转换为 uint8（PIL Image.fromarray 需要 uint8）
+                img = image_tools.convert_to_uint8(img)
+
                 # resize with pad
                 img = image_tools.resize_with_pad(
                     img, self.config.image_size, self.config.image_size
                 )
-
-                # 转换为 uint8
-                img = image_tools.convert_to_uint8(img)
 
                 obs[server_key] = img
 
