@@ -39,7 +39,7 @@ from lerobot.utils.control_utils import init_keyboard_listener
 from lerobot.utils.robot_utils import precise_sleep
 from lerobot.utils.utils import log_say, init_logging
 from lerobot.motors.miracle import MIRACLE_SPECS
-
+from lerobot.utils.visualization_utils import init_rerun
 # 导入 WebSocket Policy
 from openpi_client import (
     WebSocketPolicy,
@@ -48,12 +48,13 @@ from openpi_client import (
     make_passthrough_postprocessor,
 )
 
+from lerobot.cameras import Cv2Rotation
 # Default configuration
 NUM_EPISODES = 5
 FPS = 30
-EPISODE_TIME_SEC = 60
+EPISODE_TIME_SEC = 200
 RESET_TIME_SEC = 5
-TASK_DESCRIPTION = "Pick a bottle of IcePeak"
+TASK_DESCRIPTION = "Pick a bottle of Sprite"
 
 
 def main():
@@ -86,7 +87,7 @@ def main():
         control_mode=args.control_mode,
         cameras= {
             "front": RealSenseCameraConfig(serial_number_or_name="235422302068", width=640, height=480, fps=args.fps),
-            "wrist": RealSenseCameraConfig(serial_number_or_name="323622273001", width=640, height=480, fps=args.fps),
+            "wrist": RealSenseCameraConfig(serial_number_or_name="323622273001", width=640, height=480, fps=args.fps, rotation=Cv2Rotation.ROTATE_180),
             # "body": RealSenseCameraConfig(serial_number_or_name="234222302181", width=640, height=480, fps=args.fps),
         },
     )
@@ -179,6 +180,7 @@ def main():
 
     # Initialize keyboard listener
     listener, events = init_keyboard_listener()
+    init_rerun(session_name="miracle_evaluation")
 
     if not robot.is_connected:
         raise ValueError("Robot is not connected!")

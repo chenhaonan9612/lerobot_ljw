@@ -53,7 +53,7 @@ def main():
     parser.add_argument("--episode-idx", type=int, nargs='+', default=[0],
                         help="Episode index(es) to replay. Can be single value, multiple values, or range like '0 1 2' or use --episode-range")
     parser.add_argument("--episode-range", type=str, default=None,
-                        help="Episode range to replay, e.g., '0-510' replays episodes 0,1,2,3,4,5")
+                        help="Episode range to replay, e.g., '0-10' replays episodes 0,1,2,3,4,5")
     parser.add_argument("--loop", action="store_true", help="Loop replay continuously")
     args = parser.parse_args()
 
