@@ -106,34 +106,49 @@ class MiracleRobotROS2(Robot):
         """Hand joint features with arm namespace prefix."""
         return {name: float for name in get_hand_joint_names(arm)}
 
-    @cached_property
+    @property
     def observation_features(self) -> dict[str, type | tuple]:
-        """Combined observation features."""
-        ee_ft = {}
-        hand_ft = {}
-        grasp_ft = {}
-        for arm in self.arms:
-            ee_ft.update(self._ee_ft(arm))
-            hand_ft.update(self._hand_ft(arm))
-            grasp_ft[f"{arm}_cur_grasp_type"] = float
-        return {**self._motors_ft, **ee_ft, **hand_ft, **grasp_ft, **self._cameras_ft}
+        """Combined observation features.
 
-    @cached_property
+        When evaluation_mode is True, returns: motors + hand + cameras
+        When evaluation_mode is False, returns: motors + ee + hand + grasp + cameras
+        """
+        hand_ft = {}
+        for arm in self.arms:
+            hand_ft.update(self._hand_ft(arm))
+
+        if self.evaluation_mode:
+            # Evaluation mode: only motors, hand, and cameras
+            return {**self._motors_ft, **hand_ft, **self._cameras_ft}
+        else:
+            # Normal mode: full observation features
+            ee_ft = {}
+            grasp_ft = {}
+            for arm in self.arms:
+                ee_ft.update(self._ee_ft(arm))
+                grasp_ft[f"{arm}_cur_grasp_type"] = float
+            return {**self._motors_ft, **ee_ft, **hand_ft, **grasp_ft, **self._cameras_ft}
+
+    @property
     def action_features(self) -> dict[str, type]:
-        """Action features: EE pose + control_joint + hand_state from ROS2."""
-        ee_ft = {}
-        for arm in self.arms:
-            ee_ft.update(self._ee_ft(arm))
-        # control_joint uses same keys as _motors_ft, hand_state is int
-        return {**ee_ft, **self._motors_ft, f"{self.arms[0]}_hand_state": float}
+        """Action features.
 
-    @cached_property
-    def evaluation_features(self) -> dict[str, type | tuple]:
-        """Combined features for evaluation."""
+        When evaluation_mode is True, returns: motors + hand
+        When evaluation_mode is False, returns: ee + motors + hand_state
+        """
         hand_ft = {}
         for arm in self.arms:
             hand_ft.update(self._hand_ft(arm))
-        return {**self._motors_ft, **hand_ft, **self._cameras_ft}
+
+        if self.evaluation_mode:
+            # Evaluation mode: only motors and hand joints
+            return {**self._motors_ft, **hand_ft}
+        else:
+            # Normal mode: EE pose + control_joint + hand_state
+            ee_ft = {}
+            for arm in self.arms:
+                ee_ft.update(self._ee_ft(arm))
+            return {**ee_ft, **self._motors_ft, f"{self.arms[0]}_hand_state": float}
 
     @property
     def is_connected(self) -> bool:

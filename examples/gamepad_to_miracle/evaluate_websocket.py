@@ -123,6 +123,10 @@ def main():
         to_output=transition_to_observation,
     )
 
+    # Enable evaluation mode BEFORE creating dataset
+    # This changes observation_features and action_features to return evaluation-specific features
+    robot.evaluation_mode = True
+
     # Create dataset for recording
     dataset = LeRobotDataset.create(
         repo_id=args.dataset_id,
@@ -131,7 +135,12 @@ def main():
         features=combine_feature_dicts(
             aggregate_pipeline_dataset_features(
                 pipeline=robot_observation_processor,
-                initial_features=create_initial_features(observation=robot.evaluation_features),
+                initial_features=create_initial_features(observation=robot.observation_features),
+                use_videos=True,
+            ),
+            aggregate_pipeline_dataset_features(
+                pipeline=robot_action_processor,
+                initial_features=create_initial_features(action=robot.action_features),
                 use_videos=True,
             ),
         ),
@@ -167,9 +176,6 @@ def main():
     # Connect robot and teleoperator
     robot.connect()
     gamepad.connect()
-
-    # Enable evaluation mode - this changes get_observation() to return evaluation features
-    robot.evaluation_mode = True
 
     # Initialize keyboard listener
     listener, events = init_keyboard_listener()
