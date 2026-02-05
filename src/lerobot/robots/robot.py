@@ -87,6 +87,8 @@ class Robot(abc.ABC):
             - The type of the value if it's a simple value, e.g. `float` for single proprioceptive value (a joint's position/velocity)
             - A tuple representing the shape if it's an array-type value, e.g. `(height, width, channel)` for images
 
+        When evaluation_mode is True, may return a different set of features (e.g., including images).
+
         Note: this property should be able to be called regardless of whether the robot is connected or not.
         """
         pass
@@ -100,25 +102,11 @@ class Robot(abc.ABC):
         should be the type of the value if it's a simple value, e.g. `float` for single proprioceptive value
         (a joint's goal position/velocity)
 
+        When evaluation_mode is True, may return a simplified set of action features.
+
         Note: this property should be able to be called regardless of whether the robot is connected or not.
         """
         pass
-    
-    @property
-    def evaluation_features(self) -> dict:
-        """
-        A dictionary describing the structure and types of features for evaluation mode.
-
-        By default, returns the same as observation_features. Subclasses can override
-        this to include additional features like images that are only needed during evaluation.
-
-        Values for the dict should either be:
-            - The type of the value if it's a simple value, e.g. `float` for single proprioceptive value
-            - A tuple representing the shape if it's an array-type value, e.g. `(height, width, channel)` for images
-
-        Note: this property should be able to be called regardless of whether the robot is connected or not.
-        """
-        return self.observation_features
 
     @property
     @abc.abstractmethod
