@@ -127,6 +127,14 @@ class MiracleRobotROS2(Robot):
         # control_joint uses same keys as _motors_ft, hand_state is int
         return {**ee_ft, **self._motors_ft, f"{self.arms[0]}_hand_state": float}
 
+    @cached_property
+    def evaluation_features(self) -> dict[str, type | tuple]:
+        """Combined features for evaluation."""
+        hand_ft = {}
+        for arm in self.arms:
+            hand_ft.update(self._hand_ft(arm))
+        return {**self._motors_ft, **hand_ft, **self._cameras_ft}
+
     @property
     def is_connected(self) -> bool:
         """Check if robot is connected."""
@@ -350,8 +358,8 @@ class MiracleRobotROS2(Robot):
         """Open the gripper."""
         if not self.is_connected:
             raise DeviceNotConnectedError(f"{self} is not connected.")
-        # TODO: Implement gripper control via ROS2 Service
-        time.sleep(0.5)
+        for arm in self.arms:
+            self.buses[arm].send_hand_command(6)
 
     def get_last_control_joint(self) -> np.ndarray | None:
         """Get the last control_joint returned by ROS2."""
