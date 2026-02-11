@@ -42,8 +42,8 @@ Example config file (my_config.py):
 Usage:
     python tools/dataset/convert_dataset_with_processors.py \
         --source-path /home/ljw/VLA_DATA/tianqirobotic/Pick_Water_Miracle_filter_static_v1 \
-        --output-path /home/ljw/VLA_DATA/tianqirobotic/Pick_Water_Miracle_filter_static_v1_dimen \
-        --repo-id tianqirobotic/Pick_Water_Miracle_filter_static_v1_dimen \
+        --output-path /home/ljw/VLA_DATA/tianqirobotic/Pick_Water_Miracle_filter_static_v1_dimen_hand_state \
+        --repo-id tianqirobotic/Pick_Water_Miracle_filter_static_v1_dimen_hand_state \
         --config /home/ljw/projects/lerobotpiper/tools/dataset/configs/multi_step_example.py \
         [--force]
 """

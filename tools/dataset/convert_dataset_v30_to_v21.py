@@ -37,8 +37,8 @@ python tools/dataset/convert_dataset_v30_to_v21.py \
 Overwrite existing output:
 ```bash
 python tools/dataset/convert_dataset_v30_to_v21.py \
-    --source-path /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_Transformed_dimen \
-    --output-path /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_Transformed_dimen_v21 \
+    --source-path /home/ljw/VLA_DATA/tianqirobotic/Pick_Water_Miracle_filter_static_v1_dimen_hand_state \
+    --output-path /home/ljw/VLA_DATA/tianqirobotic/Pick_Water_Miracle_filter_static_v1_dimen_hand_state_v21 \
     --force
 ```
 """
