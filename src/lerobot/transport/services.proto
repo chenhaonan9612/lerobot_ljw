@@ -42,6 +42,7 @@ service AsyncInference {
   rpc GetActions(Empty) returns (Actions);
   rpc SendPolicyInstructions(PolicySetup) returns (Empty);
   rpc UpdateInstruction(InstructionUpdate) returns (Empty);
+  rpc ResetPolicy(Empty) returns (Empty);
   rpc Ready(Empty) returns (Empty);
 }
 
