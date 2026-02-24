@@ -60,6 +60,7 @@ from lerobot.robots import (  # noqa: F401
     so100_follower,
     so101_follower,
 )
+from lerobot.teleoperators.gamepad.teleop_gamepad import GamepadTeleop
 from lerobot.transport import (
     services_pb2,  # type: ignore
     services_pb2_grpc,  # type: ignore
@@ -668,6 +669,17 @@ class RobotClient:
 
         return _captured_observation, _performed_action
 
+def _setup_teleop_if_configured(client: RobotClient, cfg: RobotClientConfig):
+    """Set up gamepad teleop if configured."""
+    if cfg.teleop is not None:
+        teleop = GamepadTeleop(cfg.teleop)
+        teleop.connect()
+        client.set_teleop(teleop)
+        client.logger.info(f"Teleop configured: {cfg.teleop.gamepad_type} ({cfg.teleop.control_mode})")
+        return teleop
+    return None
+
+
 @draccus.wrap()
 def async_client_with_dynamic_instruction(cfg: RobotClientConfig):
     """Client with dynamic instruction updates without reloading model.
@@ -676,6 +688,7 @@ def async_client_with_dynamic_instruction(cfg: RobotClientConfig):
         raise ValueError(f"Robot {cfg.robot.type} not yet supported!")
 
     client = RobotClient(cfg)
+    teleop = _setup_teleop_if_configured(client, cfg)
 
     if client.start():
         action_receiver_thread = threading.Thread(target=client.receive_actions, daemon=True)
@@ -694,6 +707,10 @@ def async_client_with_dynamic_instruction(cfg: RobotClientConfig):
                 input("Press Enter when task is done to input next instruction...")
 
         finally:
+            if teleop is not None:
+                teleop.disconnect()
+            if client.keyboard_listener is not None:
+                client.keyboard_listener.stop()
             client.stop()
             action_receiver_thread.join()
             control_loop_thread.join()
@@ -709,6 +726,7 @@ def async_client(cfg: RobotClientConfig):
         raise ValueError(f"Robot {cfg.robot.type} not yet supported!")
 
     client = RobotClient(cfg)
+    teleop = _setup_teleop_if_configured(client, cfg)
 
     if client.start():
         client.logger.info("Starting action receiver thread...")
@@ -724,6 +742,10 @@ def async_client(cfg: RobotClientConfig):
             client.control_loop(task=cfg.task)
 
         finally:
+            if teleop is not None:
+                teleop.disconnect()
+            if client.keyboard_listener is not None:
+                client.keyboard_listener.stop()
             client.stop()
             action_receiver_thread.join()
             if cfg.debug_visualize_queue_size:
