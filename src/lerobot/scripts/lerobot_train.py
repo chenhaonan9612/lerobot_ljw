@@ -68,7 +68,12 @@ def update_policy(
     Performs a single training step to update the policy's weights.
 
     This function executes the forward and backward passes, clips gradients, and steps the optimizer and
-    learning rate scheduler. Accelerator handles mixed-precision training automatically.
+    learning rate scheduler. Accelerator handles mixed-precision training and gradient accumulation automatically.
+
+    When gradient accumulation is enabled (via Accelerator), accelerator.accumulate() handles:
+    - Skipping optimizer.step() and zero_grad() on non-sync steps
+    - Disabling gradient synchronization on non-sync steps (saves DDP communication)
+    - Scaling the loss by 1/gradient_accumulation_steps
 
     Args:
         train_metrics: A MetricsTracker instance to record training statistics.
@@ -95,46 +100,49 @@ def update_policy(
     if rabc_weights_provider is not None:
         rabc_batch_weights, rabc_batch_stats = rabc_weights_provider.compute_batch_weights(batch)
 
-    # Let accelerator handle mixed precision
-    with accelerator.autocast():
-        # Use per-sample loss when RA-BC is enabled for proper weighting
-        if rabc_batch_weights is not None:
-            # Get per-sample losses
-            per_sample_loss, output_dict = policy.forward(batch, reduction="none")
+    # Use accelerator.accumulate() to handle gradient accumulation automatically.
+    # It will skip optimizer.step/zero_grad on non-sync steps and handle gradient sync.
+    with accelerator.accumulate(policy):
+        # Let accelerator handle mixed precision
+        with accelerator.autocast():
+            # Use per-sample loss when RA-BC is enabled for proper weighting
+            if rabc_batch_weights is not None:
+                # Get per-sample losses
+                per_sample_loss, output_dict = policy.forward(batch, reduction="none")
 
-            # Apply RA-BC weights: L_RA-BC = Σ(w_i * l_i) / (Σw_i + ε)
-            # rabc_batch_weights is already normalized to sum to batch_size
-            epsilon = 1e-6
-            loss = (per_sample_loss * rabc_batch_weights).sum() / (rabc_batch_weights.sum() + epsilon)
-            # Log raw mean weight (before normalization) - this is the meaningful metric
-            output_dict["rabc_mean_weight"] = rabc_batch_stats["raw_mean_weight"]
-            output_dict["rabc_num_zero_weight"] = rabc_batch_stats["num_zero_weight"]
-            output_dict["rabc_num_full_weight"] = rabc_batch_stats["num_full_weight"]
+                # Apply RA-BC weights: L_RA-BC = Σ(w_i * l_i) / (Σw_i + ε)
+                # rabc_batch_weights is already normalized to sum to batch_size
+                epsilon = 1e-6
+                loss = (per_sample_loss * rabc_batch_weights).sum() / (rabc_batch_weights.sum() + epsilon)
+                # Log raw mean weight (before normalization) - this is the meaningful metric
+                output_dict["rabc_mean_weight"] = rabc_batch_stats["raw_mean_weight"]
+                output_dict["rabc_num_zero_weight"] = rabc_batch_stats["num_zero_weight"]
+                output_dict["rabc_num_full_weight"] = rabc_batch_stats["num_full_weight"]
+            else:
+                loss, output_dict = policy.forward(batch)
+
+            # TODO(rcadene): policy.unnormalize_outputs(out_dict)
+
+        # Use accelerator's backward method
+        accelerator.backward(loss)
+
+        # Clip gradients if specified
+        if grad_clip_norm > 0:
+            grad_norm = accelerator.clip_grad_norm_(policy.parameters(), grad_clip_norm)
         else:
-            loss, output_dict = policy.forward(batch)
+            grad_norm = torch.nn.utils.clip_grad_norm_(
+                policy.parameters(), float("inf"), error_if_nonfinite=False
+            )
 
-        # TODO(rcadene): policy.unnormalize_outputs(out_dict)
+        # Optimizer step (skipped automatically by accumulate() on non-sync steps)
+        with lock if lock is not None else nullcontext():
+            optimizer.step()
 
-    # Use accelerator's backward method
-    accelerator.backward(loss)
+        optimizer.zero_grad()
 
-    # Clip gradients if specified
-    if grad_clip_norm > 0:
-        grad_norm = accelerator.clip_grad_norm_(policy.parameters(), grad_clip_norm)
-    else:
-        grad_norm = torch.nn.utils.clip_grad_norm_(
-            policy.parameters(), float("inf"), error_if_nonfinite=False
-        )
-
-    # Optimizer step
-    with lock if lock is not None else nullcontext():
-        optimizer.step()
-
-    optimizer.zero_grad()
-
-    # Step through pytorch scheduler at every batch instead of epoch
-    if lr_scheduler is not None:
-        lr_scheduler.step()
+        # Step through pytorch scheduler at every batch instead of epoch
+        if lr_scheduler is not None:
+            lr_scheduler.step()
 
     # Update internal buffers if policy has update method
     if has_method(accelerator.unwrap_model(policy, keep_fp32_wrapper=True), "update"):
@@ -172,7 +180,11 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
         from accelerate.utils import DistributedDataParallelKwargs
 
         ddp_kwargs = DistributedDataParallelKwargs(find_unused_parameters=True)
-        accelerator = Accelerator(step_scheduler_with_optimizer=False, kwargs_handlers=[ddp_kwargs])
+        accelerator = Accelerator(
+            step_scheduler_with_optimizer=False,
+            gradient_accumulation_steps=cfg.gradient_accumulation_steps,
+            kwargs_handlers=[ddp_kwargs],
+        )
 
     init_logging(accelerator=accelerator)
 
@@ -229,6 +241,12 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
         ds_meta=dataset.meta,
         rename_map=cfg.rename_map,
     )
+
+    # Apply pending LoRA if it wasn't applied during from_pretrained
+    # (e.g., when training from scratch without pretrained weights)
+    if hasattr(policy, '_lora_pending') and policy._lora_pending:
+        policy._apply_lora()
+        policy._lora_pending = False
 
     # Wait for all processes to finish policy creation before continuing
     accelerator.wait_for_everyone()
@@ -372,7 +390,8 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
     }
 
     # Use effective batch size for proper epoch calculation in distributed training
-    effective_batch_size = cfg.batch_size * accelerator.num_processes
+    # effective_batch = batch_size × num_processes × gradient_accumulation_steps
+    effective_batch_size = cfg.batch_size * accelerator.num_processes * cfg.gradient_accumulation_steps
     train_tracker = MetricsTracker(
         effective_batch_size,
         dataset.num_frames,
@@ -384,7 +403,9 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
 
     if is_main_process:
         logging.info(
-            f"Start offline training on a fixed dataset, with effective batch size: {effective_batch_size}"
+            f"Start offline training on a fixed dataset, "
+            f"with effective batch size: {cfg.batch_size} x {accelerator.num_processes} procs "
+            f"x {cfg.gradient_accumulation_steps} accum = {effective_batch_size}"
         )
 
     for _ in range(step, cfg.steps):
