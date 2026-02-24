@@ -95,52 +95,45 @@ def update_policy(
     if rabc_weights_provider is not None:
         rabc_batch_weights, rabc_batch_stats = rabc_weights_provider.compute_batch_weights(batch)
 
-    # Use accumulate context for gradient accumulation
-    # This will handle gradient synchronization and optimizer stepping automatically
-    with accelerator.accumulate(policy):
-        # Let accelerator handle mixed precision
-        with accelerator.autocast():
-            # Use per-sample loss when RA-BC is enabled for proper weighting
-            if rabc_batch_weights is not None:
-                # Get per-sample losses
-                per_sample_loss, output_dict = policy.forward(batch, reduction="none")
+    # Let accelerator handle mixed precision
+    with accelerator.autocast():
+        # Use per-sample loss when RA-BC is enabled for proper weighting
+        if rabc_batch_weights is not None:
+            # Get per-sample losses
+            per_sample_loss, output_dict = policy.forward(batch, reduction="none")
 
-                # Apply RA-BC weights: L_RA-BC = Σ(w_i * l_i) / (Σw_i + ε)
-                # rabc_batch_weights is already normalized to sum to batch_size
-                epsilon = 1e-6
-                loss = (per_sample_loss * rabc_batch_weights).sum() / (rabc_batch_weights.sum() + epsilon)
-                # Log raw mean weight (before normalization) - this is the meaningful metric
-                output_dict["rabc_mean_weight"] = rabc_batch_stats["raw_mean_weight"]
-                output_dict["rabc_num_zero_weight"] = rabc_batch_stats["num_zero_weight"]
-                output_dict["rabc_num_full_weight"] = rabc_batch_stats["num_full_weight"]
-            else:
-                loss, output_dict = policy.forward(batch)
-
-            # TODO(rcadene): policy.unnormalize_outputs(out_dict)
-
-        # Use accelerator's backward method
-        accelerator.backward(loss)
-
-        # Clip gradients if specified (only when sync_gradients is True)
-        if accelerator.sync_gradients:
-            if grad_clip_norm > 0:
-                grad_norm = accelerator.clip_grad_norm_(policy.parameters(), grad_clip_norm)
-            else:
-                grad_norm = torch.nn.utils.clip_grad_norm_(
-                    policy.parameters(), float("inf"), error_if_nonfinite=False
-                )
+            # Apply RA-BC weights: L_RA-BC = Σ(w_i * l_i) / (Σw_i + ε)
+            # rabc_batch_weights is already normalized to sum to batch_size
+            epsilon = 1e-6
+            loss = (per_sample_loss * rabc_batch_weights).sum() / (rabc_batch_weights.sum() + epsilon)
+            # Log raw mean weight (before normalization) - this is the meaningful metric
+            output_dict["rabc_mean_weight"] = rabc_batch_stats["raw_mean_weight"]
+            output_dict["rabc_num_zero_weight"] = rabc_batch_stats["num_zero_weight"]
+            output_dict["rabc_num_full_weight"] = rabc_batch_stats["num_full_weight"]
         else:
-            grad_norm = torch.tensor(0.0)
+            loss, output_dict = policy.forward(batch)
 
-        # Optimizer step (only on sync_gradients during accumulation)
-        if accelerator.sync_gradients:
-            with lock if lock is not None else nullcontext():
-                optimizer.step()
-            optimizer.zero_grad()
+        # TODO(rcadene): policy.unnormalize_outputs(out_dict)
+
+    # Use accelerator's backward method
+    accelerator.backward(loss)
+
+    # Clip gradients if specified
+    if grad_clip_norm > 0:
+        grad_norm = accelerator.clip_grad_norm_(policy.parameters(), grad_clip_norm)
+    else:
+        grad_norm = torch.nn.utils.clip_grad_norm_(
+            policy.parameters(), float("inf"), error_if_nonfinite=False
+        )
+
+    # Optimizer step
+    with lock if lock is not None else nullcontext():
+        optimizer.step()
+
+    optimizer.zero_grad()
 
     # Step through pytorch scheduler at every batch instead of epoch
-    # Only step scheduler when we actually did an optimizer step
-    if lr_scheduler is not None and accelerator.sync_gradients:
+    if lr_scheduler is not None:
         lr_scheduler.step()
 
     # Update internal buffers if policy has update method
@@ -148,7 +141,7 @@ def update_policy(
         accelerator.unwrap_model(policy, keep_fp32_wrapper=True).update()
 
     train_metrics.loss = loss.item()
-    train_metrics.grad_norm = grad_norm.item() if hasattr(grad_norm, 'item') else grad_norm
+    train_metrics.grad_norm = grad_norm.item()
     train_metrics.lr = optimizer.param_groups[0]["lr"]
     train_metrics.update_s = time.perf_counter() - start_time
     return train_metrics, output_dict
@@ -176,12 +169,11 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
     # We set step_scheduler_with_optimizer=False to prevent accelerate from adjusting the lr_scheduler steps based on the num_processes
     # We set find_unused_parameters=True to handle models with conditional computation
     if accelerator is None:
-        # For FSDP, we don't need DDP kwargs
-        # For DDP with LoRA or frozen parameters, we need find_unused_parameters=True
         from accelerate.utils import DistributedDataParallelKwargs
+
         ddp_kwargs = DistributedDataParallelKwargs(find_unused_parameters=True)
-        accelerator = Accelerator(gradient_accumulation_steps=10,kwargs_handlers=[ddp_kwargs])
-    
+        accelerator = Accelerator(step_scheduler_with_optimizer=False, kwargs_handlers=[ddp_kwargs])
+
     init_logging(accelerator=accelerator)
 
     # Determine if this is the main process (for logging and checkpointing)
@@ -192,7 +184,6 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
 
     # Only log on main process
     if is_main_process:
-        logging.info(f"Distributed type: {accelerator.distributed_type}")
         logging.info(pformat(cfg.to_dict()))
 
     # Initialize wandb only on main process
@@ -333,11 +324,8 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
         logging.info(f"{dataset.num_frames=} ({format_big_number(dataset.num_frames)})")
         logging.info(f"{dataset.num_episodes=}")
         num_processes = accelerator.num_processes
-        effective_bs = cfg.batch_size * num_processes * accelerator.gradient_accumulation_steps
-        logging.info(
-            f"Effective batch size: {cfg.batch_size} x {num_processes} x "
-            f"{accelerator.gradient_accumulation_steps} = {effective_bs}"
-        )
+        effective_bs = cfg.batch_size * num_processes
+        logging.info(f"Effective batch size: {cfg.batch_size} x {num_processes} = {effective_bs}")
         logging.info(f"{num_learnable_params=} ({format_big_number(num_learnable_params)})")
         logging.info(f"{num_total_params=} ({format_big_number(num_total_params)})")
 
@@ -384,9 +372,7 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
     }
 
     # Use effective batch size for proper epoch calculation in distributed training
-    effective_batch_size = (
-        cfg.batch_size * accelerator.num_processes * accelerator.gradient_accumulation_steps
-    )
+    effective_batch_size = cfg.batch_size * accelerator.num_processes
     train_tracker = MetricsTracker(
         effective_batch_size,
         dataset.num_frames,
@@ -401,7 +387,7 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
             f"Start offline training on a fixed dataset, with effective batch size: {effective_batch_size}"
         )
 
-    while step < cfg.steps:
+    for _ in range(step, cfg.steps):
         start_time = time.perf_counter()
         batch = next(dl_iter)
         batch = preprocessor(batch)
@@ -418,101 +404,101 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
             rabc_weights_provider=rabc_weights,
         )
 
-        # Note: eval and checkpoint happens *after* the `step`th training update has completed.
-        if accelerator.sync_gradients:
-            step += 1
-            train_tracker.step()
-            is_log_step = cfg.log_freq > 0 and step % cfg.log_freq == 0 and is_main_process
-            is_saving_step = step % cfg.save_freq == 0 or step == cfg.steps
-            is_eval_step = cfg.eval_freq > 0 and step % cfg.eval_freq == 0
+        # Note: eval and checkpoint happens *after* the `step`th training update has completed, so we
+        # increment `step` here.
+        step += 1
+        train_tracker.step()
+        is_log_step = cfg.log_freq > 0 and step % cfg.log_freq == 0 and is_main_process
+        is_saving_step = step % cfg.save_freq == 0 or step == cfg.steps
+        is_eval_step = cfg.eval_freq > 0 and step % cfg.eval_freq == 0
 
-            if is_log_step:
-                logging.info(train_tracker)
+        if is_log_step:
+            logging.info(train_tracker)
+            if wandb_logger:
+                wandb_log_dict = train_tracker.to_dict()
+                if output_dict:
+                    wandb_log_dict.update(output_dict)
+                # Log RA-BC statistics if enabled
+                if rabc_weights is not None:
+                    rabc_stats = rabc_weights.get_stats()
+                    wandb_log_dict.update(
+                        {
+                            "rabc_delta_mean": rabc_stats["delta_mean"],
+                            "rabc_delta_std": rabc_stats["delta_std"],
+                            "rabc_num_frames": rabc_stats["num_frames"],
+                        }
+                    )
+                wandb_logger.log_dict(wandb_log_dict, step)
+            train_tracker.reset_averages()
+
+        if cfg.save_checkpoint and is_saving_step:
+            if is_main_process:
+                logging.info(f"Checkpoint policy after step {step}")
+                checkpoint_dir = get_step_checkpoint_dir(cfg.output_dir, cfg.steps, step)
+                save_checkpoint(
+                    checkpoint_dir=checkpoint_dir,
+                    step=step,
+                    cfg=cfg,
+                    policy=accelerator.unwrap_model(policy),
+                    optimizer=optimizer,
+                    scheduler=lr_scheduler,
+                    preprocessor=preprocessor,
+                    postprocessor=postprocessor,
+                )
+                update_last_checkpoint(checkpoint_dir)
                 if wandb_logger:
-                    wandb_log_dict = train_tracker.to_dict()
-                    if output_dict:
-                        wandb_log_dict.update(output_dict)
-                    # Log RA-BC statistics if enabled
-                    if rabc_weights is not None:
-                        rabc_stats = rabc_weights.get_stats()
-                        wandb_log_dict.update(
-                            {
-                                "rabc_delta_mean": rabc_stats["delta_mean"],
-                                "rabc_delta_std": rabc_stats["delta_std"],
-                                "rabc_num_frames": rabc_stats["num_frames"],
-                            }
-                        )
-                    wandb_logger.log_dict(wandb_log_dict, step)
-                train_tracker.reset_averages()
+                    wandb_logger.log_policy(checkpoint_dir)
 
-            if cfg.save_checkpoint and is_saving_step:
-                if is_main_process:
-                    logging.info(f"Checkpoint policy after step {step}")
-                    checkpoint_dir = get_step_checkpoint_dir(cfg.output_dir, cfg.steps, step)
-                    save_checkpoint(
-                        checkpoint_dir=checkpoint_dir,
-                        step=step,
-                        cfg=cfg,
+            accelerator.wait_for_everyone()
+
+        if cfg.env and is_eval_step:
+            if is_main_process:
+                step_id = get_step_identifier(step, cfg.steps)
+                logging.info(f"Eval policy at step {step}")
+                with torch.no_grad(), accelerator.autocast():
+                    eval_info = eval_policy_all(
+                        envs=eval_env,  # dict[suite][task_id] -> vec_env
                         policy=accelerator.unwrap_model(policy),
-                        optimizer=optimizer,
-                        scheduler=lr_scheduler,
+                        env_preprocessor=env_preprocessor,
+                        env_postprocessor=env_postprocessor,
                         preprocessor=preprocessor,
                         postprocessor=postprocessor,
+                        n_episodes=cfg.eval.n_episodes,
+                        videos_dir=cfg.output_dir / "eval" / f"videos_step_{step_id}",
+                        max_episodes_rendered=4,
+                        start_seed=cfg.seed,
+                        max_parallel_tasks=cfg.env.max_parallel_tasks,
                     )
-                    update_last_checkpoint(checkpoint_dir)
-                    if wandb_logger:
-                        wandb_logger.log_policy(checkpoint_dir)
+                # overall metrics (suite-agnostic)
+                aggregated = eval_info["overall"]
 
-                accelerator.wait_for_everyone()
+                # optional: per-suite logging
+                for suite, suite_info in eval_info.items():
+                    logging.info("Suite %s aggregated: %s", suite, suite_info)
 
-            if cfg.env and is_eval_step:
-                if is_main_process:
-                    step_id = get_step_identifier(step, cfg.steps)
-                    logging.info(f"Eval policy at step {step}")
-                    with torch.no_grad(), accelerator.autocast():
-                        eval_info = eval_policy_all(
-                            envs=eval_env,  # dict[suite][task_id] -> vec_env
-                            policy=accelerator.unwrap_model(policy),
-                            env_preprocessor=env_preprocessor,
-                            env_postprocessor=env_postprocessor,
-                            preprocessor=preprocessor,
-                            postprocessor=postprocessor,
-                            n_episodes=cfg.eval.n_episodes,
-                            videos_dir=cfg.output_dir / "eval" / f"videos_step_{step_id}",
-                            max_episodes_rendered=4,
-                            start_seed=cfg.seed,
-                            max_parallel_tasks=cfg.env.max_parallel_tasks,
-                        )
-                    # overall metrics (suite-agnostic)
-                    aggregated = eval_info["overall"]
+                # meters/tracker
+                eval_metrics = {
+                    "avg_sum_reward": AverageMeter("∑rwrd", ":.3f"),
+                    "pc_success": AverageMeter("success", ":.1f"),
+                    "eval_s": AverageMeter("eval_s", ":.3f"),
+                }
+                eval_tracker = MetricsTracker(
+                    cfg.batch_size,
+                    dataset.num_frames,
+                    dataset.num_episodes,
+                    eval_metrics,
+                    initial_step=step,
+                    accelerator=accelerator,
+                )
+                eval_tracker.eval_s = aggregated.pop("eval_s")
+                eval_tracker.avg_sum_reward = aggregated.pop("avg_sum_reward")
+                eval_tracker.pc_success = aggregated.pop("pc_success")
+                if wandb_logger:
+                    wandb_log_dict = {**eval_tracker.to_dict(), **eval_info}
+                    wandb_logger.log_dict(wandb_log_dict, step, mode="eval")
+                    wandb_logger.log_video(eval_info["overall"]["video_paths"][0], step, mode="eval")
 
-                    # optional: per-suite logging
-                    for suite, suite_info in eval_info.items():
-                        logging.info("Suite %s aggregated: %s", suite, suite_info)
-
-                    # meters/tracker
-                    eval_metrics = {
-                        "avg_sum_reward": AverageMeter("∑rwrd", ":.3f"),
-                        "pc_success": AverageMeter("success", ":.1f"),
-                        "eval_s": AverageMeter("eval_s", ":.3f"),
-                    }
-                    eval_tracker = MetricsTracker(
-                        cfg.batch_size,
-                        dataset.num_frames,
-                        dataset.num_episodes,
-                        eval_metrics,
-                        initial_step=step,
-                        accelerator=accelerator,
-                    )
-                    eval_tracker.eval_s = aggregated.pop("eval_s")
-                    eval_tracker.avg_sum_reward = aggregated.pop("avg_sum_reward")
-                    eval_tracker.pc_success = aggregated.pop("pc_success")
-                    if wandb_logger:
-                        wandb_log_dict = {**eval_tracker.to_dict(), **eval_info}
-                        wandb_logger.log_dict(wandb_log_dict, step, mode="eval")
-                        wandb_logger.log_video(eval_info["overall"]["video_paths"][0], step, mode="eval")
-
-                accelerator.wait_for_everyone()
+            accelerator.wait_for_everyone()
 
     if eval_env:
         close_envs(eval_env)
