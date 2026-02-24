@@ -296,6 +296,10 @@ def record_loop(
         preprocessor.reset()
         postprocessor.reset()
 
+    # Action queue for action chunking - when policy returns multiple actions,
+    # we queue them and pop one at a time
+    action_queue: list[torch.Tensor] = []
+
     timestamp = 0
     start_episode_t = time.perf_counter()
     while timestamp < control_time_s:
@@ -323,18 +327,32 @@ def record_loop(
         # Get action from either policy or teleop
         t0 = time.perf_counter()
         if policy is not None and preprocessor is not None and postprocessor is not None:
-            action_values = predict_action(
-                observation=observation_frame,
-                policy=policy,
-                device=get_safe_torch_device(policy.config.device),
-                preprocessor=preprocessor,
-                postprocessor=postprocessor,
-                use_amp=policy.config.use_amp,
-                task=single_task,
-                robot_type=robot.robot_type,
-            )
+            # Use action queue for action chunking
+            if len(action_queue) == 0:
+                # Queue is empty, request new action chunk from policy
+                action_values = predict_action(
+                    observation=observation_frame,
+                    policy=policy,
+                    device=get_safe_torch_device(policy.config.device),
+                    preprocessor=preprocessor,
+                    postprocessor=postprocessor,
+                    use_amp=policy.config.use_amp,
+                    task=single_task,
+                    robot_type=robot.robot_type,
+                )
+                # Handle action chunks: if tensor has shape [n_steps, action_dim], queue all steps
+                action_values = action_values.squeeze(0).to("cpu")
+                if action_values.dim() == 2:
+                    # Multiple action steps returned, add all to queue
+                    for i in range(action_values.shape[0]):
+                        action_queue.append(action_values[i])
+                else:
+                    # Single action step
+                    action_queue.append(action_values)
 
-            act_processed_policy: RobotAction = make_robot_action(action_values, dataset.features)
+            # Pop one action from the queue
+            current_action = action_queue.pop(0)
+            act_processed_policy: RobotAction = make_robot_action(current_action.unsqueeze(0), dataset.features)
 
         elif policy is None and isinstance(teleop, Teleoperator):
             act = teleop.get_action()

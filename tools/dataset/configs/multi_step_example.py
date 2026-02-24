@@ -30,12 +30,37 @@ PROCESSORS = [
     #     }
     # ),
     # Step 2: Select specific dimensions
+    # Single range example:
+    # DimensionSelectorProcessorStep(
+    #     targets={
+    #         "action": {"start_dim": 8, "end_dim": None},
+    #         "observation.state": {"start_dim": 0, "end_dim": 7},
+    #     }
+    # ),
+    # Multiple ranges example (concatenates dimensions 0-7 and 14-21):
+    
+    #已经成功转换的数据集/home/ljw/VLA_DATA/tianqirobotic/Pick_Water_Miracle_filter_static_v1_dimen
+    # DimensionSelectorProcessorStep(
+    #     targets={
+    #         "action": {"start_dim": 8, "end_dim": None},
+    #         "observation.state": [
+    #             {"start_dim": 0, "end_dim": 7},
+    #             {"start_dim": 14, "end_dim": 21}
+    #         ],
+    #     }
+    # ),
+
     DimensionSelectorProcessorStep(
         targets={
-            "action": {"start_dim": 7, "end_dim": None},
-            "observation.state": {"start_dim": 0, "end_dim": 7},
+            "action": [{"start_dim": 8, "end_dim": 15},{"start_dim": 7, "end_dim": 8}],
+            "observation.state": [
+                {"start_dim": 0, "end_dim": 7},
+                {"start_dim": 21, "end_dim": 22}
+            ],
         }
     ),
+
+
     # AbsoluteToRelativeActionProcessorStep()
 ]
 

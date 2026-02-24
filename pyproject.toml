@@ -123,6 +123,8 @@ pyroki = [
 ]
 piper = ["piper_sdk"]
 
+miracle = ["scipy"]
+
 # Policies
 wallx = [
     "transformers==4.49.0",

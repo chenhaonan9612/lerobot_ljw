@@ -44,11 +44,12 @@ JointState: Any = None
 Int32Msg: Any = None
 BoolMsg: Any = None
 MotionJoints: Any = None
+JSONService: Any = None
 
 
 def _import_ros2():
     """Lazy import ROS2 dependencies."""
-    global rclpy, Node, PoseStamped, JointState, Int32Msg, BoolMsg, MotionJoints
+    global rclpy, Node, PoseStamped, JointState, Int32Msg, BoolMsg, MotionJoints, JSONService
 
     if rclpy is not None:
         return
@@ -60,6 +61,7 @@ def _import_ros2():
     from std_msgs.msg import Int32 as _Int32Msg
     from std_msgs.msg import Bool as _BoolMsg
     from robot_msg.srv import MotionJoints as _MotionJoints
+    from robot_msg.srv import JSONService as _JSONService
 
     rclpy = _rclpy
     Node = _Node
@@ -68,6 +70,7 @@ def _import_ros2():
     Int32Msg = _Int32Msg
     BoolMsg = _BoolMsg
     MotionJoints = _MotionJoints
+    JSONService = _JSONService
 
 
 # QoS depth for publishers and subscribers
@@ -151,6 +154,10 @@ class ROS2DirectNode:
         # ---------- Service Client for Hand ----------
         self.hand_service = "/motion/srv/set_hand_joints_angles"
         self.hand_client = self._node.create_client(MotionJoints, self.hand_service)
+
+        # ---------- Service Client for JSON Commands ----------
+        self.json_service = "/internal/json_command_service"
+        self.json_client = self._node.create_client(JSONService, self.json_service)
 
         # ---------- Subscribers ----------
         self._node.create_subscription(
@@ -328,6 +335,50 @@ class ROS2DirectNode:
 
         return False
 
+    def send_hand_state(self, joint_angles: list, speed: list | None = None, torque_limit: list | None = None) -> bool:
+        """Send hand joint angles via ROS2 JSONService."""
+        if not self._initialized or self._node is None:
+            logger.warning("ROS2 node not initialized")
+            return False
+
+        if speed is None:
+            speed = [200, 255, 200, 200, 200, 200, 200]
+        if torque_limit is None:
+            torque_limit = [80, 80, 80, 80, 80, 80, 80]
+
+        if not self.json_client.wait_for_service(timeout_sec=2.0):
+            logger.warning("JSON command service not available")
+            return False
+
+        json_data = {
+            "hardware_type": self.hand_namespace,
+            "command": "set_hand_joint_angles",
+            "parameters": {
+                "joint_angles": joint_angles,
+                "speed": speed,
+                "torque_limit": torque_limit,
+                "embodiment": True
+            }
+        }
+
+        try:
+            request = JSONService.Request()
+            request.json_request = json.dumps(json_data)
+
+            future = self.json_client.call_async(request)
+            rclpy.spin_until_future_complete(self._node, future, timeout_sec=2.0)
+
+            result = future.result()
+            if result is not None:
+                response = json.loads(result.json_response)
+                success = response.get("code") == 0
+                logger.info(f"Hand state command: {'success' if success else 'failed'}")
+                return success
+        except Exception as e:
+            logger.error(f"Hand state command failed: {e}")
+
+        return False
+
 
 class ROS2DirectManager:
     """
@@ -432,6 +483,8 @@ class ROS2DirectManager:
             pose = pose.tolist()
 
         self._node.send_pose_command(pose)
+        #TODO:self._node.send_pose_command(pose)可以返回control_joint，把这个等待返回改成异步，数据放到一个独立的缓存里面或者文件里面，数据采完后再额外用一个脚本将额外存的control_joint放到数据集里面。
+        #ros2需要返回control_pose和control_joint，control_pose用于确认control_joint
         return {"control_joint": np.zeros(7, dtype=np.float32)}
 
     def send_joint_command(self, joint_positions: np.ndarray | list) -> bool:
@@ -452,6 +505,18 @@ class ROS2DirectManager:
         # Run in background thread to avoid blocking
         def _send():
             self._node.send_hand_command(grasp_type)
+
+        threading.Thread(target=_send, daemon=True).start()
+        return True
+
+    def send_hand_state(self, joint_angles: list, speed: list | None = None, torque_limit: list | None = None) -> bool:
+        """Send hand joint angles (fire and forget for compatibility)."""
+        if not self._node:
+            return False
+
+        # Run in background thread to avoid blocking
+        def _send():
+            self._node.send_hand_state(joint_angles, speed, torque_limit)
 
         threading.Thread(target=_send, daemon=True).start()
         return True
