@@ -256,24 +256,239 @@ class TestDimensionSelectorEdgeCases:
     def test_batch_consistency(self):
         """Test that batch dimension is preserved correctly."""
         step = DimensionSelectorProcessorStep(start_dim=0, end_dim=4)
-        
+
         batch_sizes = [1, 4, 16, 32]
-        
+
         for batch_size in batch_sizes:
             action = torch.randn(batch_size, 10)
             state = torch.randn(batch_size, 10)
-            
+
             transition = {
                 "action": action,
                 "observation": {"state": state},
             }
-            
+
             result = step(transition)
-            
+
             assert result["action"].shape[0] == batch_size
             assert result["observation"]["state"].shape[0] == batch_size
-        
+
         print("✓ test_batch_consistency passed")
+
+
+class TestDimensionSelectorMultiRange:
+    """Tests for multi-range concatenation feature."""
+
+    def test_concatenate_two_ranges(self):
+        """Test concatenating two dimension ranges."""
+        step = DimensionSelectorProcessorStep(
+            targets={
+                "observation.state": [
+                    {"start_dim": 0, "end_dim": 7},
+                    {"start_dim": 14, "end_dim": 21}
+                ]
+            }
+        )
+
+        # Create state with 22 dimensions
+        state = torch.arange(22).float().unsqueeze(0)  # (1, 22)
+
+        transition = {
+            "action": torch.zeros(1, 10),
+            "observation": {"state": state},
+        }
+
+        result = step(transition)
+        sliced_state = result["observation"]["state"]
+
+        # Should concatenate dims 0-6 and 14-20 (total 14 dims)
+        assert sliced_state.shape == (1, 14), f"Expected shape (1, 14), got {sliced_state.shape}"
+
+        # Check values: first 7 should be 0-6, next 7 should be 14-20
+        expected = torch.cat([
+            torch.arange(0, 7).float(),
+            torch.arange(14, 21).float()
+        ]).unsqueeze(0)
+
+        assert torch.allclose(sliced_state, expected), f"Expected {expected}, got {sliced_state}"
+        print("✓ test_concatenate_two_ranges passed")
+
+    def test_concatenate_three_ranges(self):
+        """Test concatenating three dimension ranges."""
+        step = DimensionSelectorProcessorStep(
+            targets={
+                "action": [
+                    {"start_dim": 0, "end_dim": 3},
+                    {"start_dim": 7, "end_dim": 10},
+                    {"start_dim": 14, "end_dim": 16}
+                ]
+            }
+        )
+
+        action = torch.arange(20).float().unsqueeze(0)  # (1, 20)
+
+        transition = {"action": action}
+
+        result = step(transition)
+        sliced_action = result["action"]
+
+        # Should concatenate dims 0-2, 7-9, 14-15 (total 8 dims)
+        assert sliced_action.shape == (1, 8), f"Expected shape (1, 8), got {sliced_action.shape}"
+
+        expected = torch.cat([
+            torch.arange(0, 3).float(),
+            torch.arange(7, 10).float(),
+            torch.arange(14, 16).float()
+        ]).unsqueeze(0)
+
+        assert torch.allclose(sliced_action, expected), f"Expected {expected}, got {sliced_action}"
+        print("✓ test_concatenate_three_ranges passed")
+
+    def test_multi_range_with_batch(self):
+        """Test multi-range concatenation with batch dimension."""
+        step = DimensionSelectorProcessorStep(
+            targets={
+                "action": [
+                    {"start_dim": 0, "end_dim": 2},
+                    {"start_dim": 5, "end_dim": 7}
+                ]
+            }
+        )
+
+        # batch_size=3, dim=10
+        action = torch.tensor([
+            [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0],
+            [10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0],
+            [20.0, 21.0, 22.0, 23.0, 24.0, 25.0, 26.0, 27.0, 28.0, 29.0],
+        ])
+
+        transition = {"action": action}
+
+        result = step(transition)
+        sliced_action = result["action"]
+
+        # Should concatenate dims 0-1 and 5-6 (total 4 dims)
+        assert sliced_action.shape == (3, 4), f"Expected shape (3, 4), got {sliced_action.shape}"
+
+        expected = torch.tensor([
+            [0.0, 1.0, 5.0, 6.0],
+            [10.0, 11.0, 15.0, 16.0],
+            [20.0, 21.0, 25.0, 26.0],
+        ])
+
+        assert torch.allclose(sliced_action, expected), f"Expected {expected}, got {sliced_action}"
+        print("✓ test_multi_range_with_batch passed")
+
+    def test_multi_range_3d_tensor(self):
+        """Test multi-range concatenation on 3D tensor."""
+        step = DimensionSelectorProcessorStep(
+            targets={
+                "action": [
+                    {"start_dim": 0, "end_dim": 2},
+                    {"start_dim": 4, "end_dim": 6}
+                ]
+            }
+        )
+
+        # batch=2, time_horizon=3, dim=8
+        action = torch.arange(48).reshape(2, 3, 8).float()
+
+        transition = {"action": action}
+
+        result = step(transition)
+        sliced_action = result["action"]
+
+        # Should concatenate dims 0-1 and 4-5 (total 4 dims)
+        assert sliced_action.shape == (2, 3, 4), f"Expected shape (2, 3, 4), got {sliced_action.shape}"
+
+        # Check first timestep of first batch
+        expected_first = torch.cat([action[0, 0, 0:2], action[0, 0, 4:6]])
+        assert torch.allclose(sliced_action[0, 0], expected_first)
+        print("✓ test_multi_range_3d_tensor passed")
+
+    def test_multi_range_with_none_end(self):
+        """Test multi-range where last range has end_dim=None."""
+        step = DimensionSelectorProcessorStep(
+            targets={
+                "action": [
+                    {"start_dim": 0, "end_dim": 3},
+                    {"start_dim": 7, "end_dim": None}
+                ]
+            }
+        )
+
+        action = torch.arange(12).float().unsqueeze(0)  # (1, 12)
+
+        transition = {"action": action}
+
+        result = step(transition)
+        sliced_action = result["action"]
+
+        # Should concatenate dims 0-2 and 7-11 (total 8 dims)
+        assert sliced_action.shape == (1, 8), f"Expected shape (1, 8), got {sliced_action.shape}"
+
+        expected = torch.cat([
+            torch.arange(0, 3).float(),
+            torch.arange(7, 12).float()
+        ]).unsqueeze(0)
+
+        assert torch.allclose(sliced_action, expected), f"Expected {expected}, got {sliced_action}"
+        print("✓ test_multi_range_with_none_end passed")
+
+    def test_mixed_single_and_multi_range(self):
+        """Test mixing single range and multi-range targets."""
+        step = DimensionSelectorProcessorStep(
+            targets={
+                "action": {"start_dim": 0, "end_dim": 5},
+                "observation.state": [
+                    {"start_dim": 0, "end_dim": 7},
+                    {"start_dim": 14, "end_dim": 21}
+                ]
+            }
+        )
+
+        action = torch.arange(15).float().unsqueeze(0)
+        state = torch.arange(22).float().unsqueeze(0)
+
+        transition = {
+            "action": action,
+            "observation": {"state": state},
+        }
+
+        result = step(transition)
+
+        # Action should be single range: 0-4 (5 dims)
+        assert result["action"].shape == (1, 5)
+        assert torch.allclose(result["action"], torch.arange(0, 5).float().unsqueeze(0))
+
+        # State should be multi-range: 0-6 + 14-20 (14 dims)
+        assert result["observation"]["state"].shape == (1, 14)
+        expected_state = torch.cat([
+            torch.arange(0, 7).float(),
+            torch.arange(14, 21).float()
+        ]).unsqueeze(0)
+        assert torch.allclose(result["observation"]["state"], expected_state)
+
+        print("✓ test_mixed_single_and_multi_range passed")
+
+    def test_single_range_as_list(self):
+        """Test that single range in list format works correctly."""
+        step = DimensionSelectorProcessorStep(
+            targets={
+                "action": [{"start_dim": 2, "end_dim": 8}]
+            }
+        )
+
+        action = torch.arange(10).float().unsqueeze(0)
+
+        transition = {"action": action}
+
+        result = step(transition)
+        sliced_action = result["action"]
+
+        assert sliced_action.shape == (1, 6)
+        assert torch.allclose(sliced_action, torch.arange(2, 8).float().unsqueeze(0))
+        print("✓ test_single_range_as_list passed")
 
 
 def run_all_tests():
@@ -281,7 +496,7 @@ def run_all_tests():
     print("\n" + "=" * 60)
     print("Testing DimensionSelectorProcessorStep")
     print("=" * 60)
-    
+
     test_basic = TestDimensionSelectorProcessorStep()
     test_basic.test_basic_slice_action()
     test_basic.test_slice_observation_state()
@@ -293,16 +508,29 @@ def run_all_tests():
     test_basic.test_missing_target_key()
     test_basic.test_preserves_other_keys()
     test_basic.test_get_config()
-    
+
     print("\n" + "=" * 60)
     print("Testing Edge Cases")
     print("=" * 60)
-    
+
     test_edge = TestDimensionSelectorEdgeCases()
     test_edge.test_single_dimension()
     test_edge.test_full_range()
     test_edge.test_batch_consistency()
-    
+
+    print("\n" + "=" * 60)
+    print("Testing Multi-Range Concatenation")
+    print("=" * 60)
+
+    test_multi = TestDimensionSelectorMultiRange()
+    test_multi.test_concatenate_two_ranges()
+    test_multi.test_concatenate_three_ranges()
+    test_multi.test_multi_range_with_batch()
+    test_multi.test_multi_range_3d_tensor()
+    test_multi.test_multi_range_with_none_end()
+    test_multi.test_mixed_single_and_multi_range()
+    test_multi.test_single_range_as_list()
+
     print("\n" + "=" * 60)
     print("All tests passed! ✓")
     print("=" * 60)

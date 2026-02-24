@@ -37,6 +37,7 @@ class Robot(abc.ABC):
     Attributes:
         config_class (RobotConfig): The expected configuration class for this robot.
         name (str): The unique robot name used to identify this robot type.
+        evaluation_mode (bool): When True, get_observation() returns evaluation features (e.g., with images).
     """
 
     # Set these in ALL subclasses
@@ -55,6 +56,23 @@ class Robot(abc.ABC):
         if self.calibration_fpath.is_file():
             self._load_calibration()
 
+        # Evaluation mode flag - when True, get_observation returns evaluation features
+        self._evaluation_mode: bool = False
+
+    @property
+    def evaluation_mode(self) -> bool:
+        """Whether the robot is in evaluation mode.
+
+        When True, get_observation() will return evaluation features (typically includes images).
+        When False (default), get_observation() returns standard observation features.
+        """
+        return self._evaluation_mode
+
+    @evaluation_mode.setter
+    def evaluation_mode(self, value: bool) -> None:
+        """Set evaluation mode."""
+        self._evaluation_mode = value
+
     def __str__(self) -> str:
         return f"{self.id} {self.__class__.__name__}"
 
@@ -69,6 +87,8 @@ class Robot(abc.ABC):
             - The type of the value if it's a simple value, e.g. `float` for single proprioceptive value (a joint's position/velocity)
             - A tuple representing the shape if it's an array-type value, e.g. `(height, width, channel)` for images
 
+        When evaluation_mode is True, may return a different set of features (e.g., including images).
+
         Note: this property should be able to be called regardless of whether the robot is connected or not.
         """
         pass
@@ -81,6 +101,8 @@ class Robot(abc.ABC):
         (keys) should match the structure of what is passed to :pymeth:`send_action`. Values for the dict
         should be the type of the value if it's a simple value, e.g. `float` for single proprioceptive value
         (a joint's goal position/velocity)
+
+        When evaluation_mode is True, may return a simplified set of action features.
 
         Note: this property should be able to be called regardless of whether the robot is connected or not.
         """
@@ -163,6 +185,20 @@ class Robot(abc.ABC):
         """
 
         pass
+
+    
+    def get_evaluation_observation(self) -> dict[str, Any]:
+        """
+        Retrieve the current observation from the robot for evaluation mode.
+
+        By default, returns the same as get_observation(). Subclasses can override
+        this to include additional data like images that are only needed during evaluation.
+
+        Returns:
+            dict[str, Any]: A flat dictionary representing the robot's current sensory state.
+                Its structure should match :pymeth:`evaluation_features`.
+        """
+        return self.get_observation()
 
 
     def process_info_before_action(self, info: dict[str, Any] | None) -> None:

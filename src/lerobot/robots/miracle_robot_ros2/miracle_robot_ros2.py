@@ -106,26 +106,49 @@ class MiracleRobotROS2(Robot):
         """Hand joint features with arm namespace prefix."""
         return {name: float for name in get_hand_joint_names(arm)}
 
-    @cached_property
+    @property
     def observation_features(self) -> dict[str, type | tuple]:
-        """Combined observation features."""
-        ee_ft = {}
-        hand_ft = {}
-        grasp_ft = {}
-        for arm in self.arms:
-            ee_ft.update(self._ee_ft(arm))
-            hand_ft.update(self._hand_ft(arm))
-            grasp_ft[f"{arm}_cur_grasp_type"] = float
-        return {**self._motors_ft, **ee_ft, **hand_ft, **grasp_ft, **self._cameras_ft}
+        """Combined observation features.
 
-    @cached_property
-    def action_features(self) -> dict[str, type]:
-        """Action features: EE pose + control_joint + hand_state from ROS2."""
-        ee_ft = {}
+        When evaluation_mode is True, returns: motors + hand + cameras
+        When evaluation_mode is False, returns: motors + ee + hand + grasp + cameras
+        """
+        hand_ft = {}
         for arm in self.arms:
-            ee_ft.update(self._ee_ft(arm))
-        # control_joint uses same keys as _motors_ft, hand_state is int
-        return {**ee_ft, **self._motors_ft, f"{self.arms[0]}_hand_state": float}
+            hand_ft.update(self._hand_ft(arm))
+
+        if self.evaluation_mode:
+            # Evaluation mode: only motors, hand, and cameras
+            return {**self._motors_ft, **hand_ft, **self._cameras_ft}
+        else:
+            # Normal mode: full observation features
+            ee_ft = {}
+            grasp_ft = {}
+            for arm in self.arms:
+                ee_ft.update(self._ee_ft(arm))
+                grasp_ft[f"{arm}_cur_grasp_type"] = float
+            return {**self._motors_ft, **ee_ft, **hand_ft, **grasp_ft, **self._cameras_ft}
+
+    @property
+    def action_features(self) -> dict[str, type]:
+        """Action features.
+
+        When evaluation_mode is True, returns: motors + hand
+        When evaluation_mode is False, returns: ee + motors + hand_state
+        """
+        hand_ft = {}
+        for arm in self.arms:
+            hand_ft.update(self._hand_ft(arm))
+
+        if self.evaluation_mode:
+            # Evaluation mode: only motors and hand joints
+            return {**self._motors_ft, **hand_ft}
+        else:
+            # Normal mode: EE pose + control_joint + hand_state
+            ee_ft = {}
+            for arm in self.arms:
+                ee_ft.update(self._ee_ft(arm))
+            return {**ee_ft, **self._motors_ft, f"{self.arms[0]}_hand_state": float}
 
     @property
     def is_connected(self) -> bool:
@@ -185,7 +208,11 @@ class MiracleRobotROS2(Robot):
         return bool(np.any(np.abs(ee_pose - self._last_sent_action[arm]) > threshold))
 
     def get_observation(self) -> dict[str, Any]:
-        """Get current observation from robot via ROS2 Service."""
+        """Get current observation from robot via ROS2 Service.
+
+        When evaluation_mode is True, returns evaluation features (joint + hand + images).
+        When evaluation_mode is False (default), returns full observation features.
+        """
         if not self.is_connected:
             raise DeviceNotConnectedError(f"{self} is not connected.")
 
@@ -199,29 +226,43 @@ class MiracleRobotROS2(Robot):
             for i, name in enumerate(joint_names):
                 obs_dict[f"{name}.pos"] = float(positions[i])
 
-            ee = state["cur_ee_pose"]
-            obs_dict[f"{arm}_ee_pos.x"] = float(ee[0])
-            obs_dict[f"{arm}_ee_pos.y"] = float(ee[1])
-            obs_dict[f"{arm}_ee_pos.z"] = float(ee[2])
-            obs_dict[f"{arm}_ee_quat.x"] = float(ee[3])
-            obs_dict[f"{arm}_ee_quat.y"] = float(ee[4])
-            obs_dict[f"{arm}_ee_quat.z"] = float(ee[5])
-            obs_dict[f"{arm}_ee_quat.w"] = float(ee[6])
-
             # Hand joint positions
             hand_joint = state.get("cur_hand_joint", np.zeros(7))
             hand_joint_names = get_hand_joint_names(arm)
             for i, name in enumerate(hand_joint_names):
                 obs_dict[name] = float(hand_joint[i])
 
-            # Current grasp type
-            obs_dict[f"{arm}_cur_grasp_type"] = int(state.get("cur_grasp_type", 0))
+            # Only include EE pose and grasp type when NOT in evaluation mode
+            if not self.evaluation_mode:
+                ee = state["cur_ee_pose"]
+                obs_dict[f"{arm}_ee_pos.x"] = float(ee[0])
+                obs_dict[f"{arm}_ee_pos.y"] = float(ee[1])
+                obs_dict[f"{arm}_ee_pos.z"] = float(ee[2])
+                obs_dict[f"{arm}_ee_quat.x"] = float(ee[3])
+                obs_dict[f"{arm}_ee_quat.y"] = float(ee[4])
+                obs_dict[f"{arm}_ee_quat.z"] = float(ee[5])
+                obs_dict[f"{arm}_ee_quat.w"] = float(ee[6])
+
+                # Current grasp type
+                obs_dict[f"{arm}_cur_grasp_type"] = int(state.get("cur_grasp_type", 0))
 
         # Capture camera images
         for cam_key, cam in self.cameras.items():
             obs_dict[cam_key] = cam.get_latest_frame(timeout_ms=100)
 
         return obs_dict
+
+    def get_evaluation_observation(self) -> dict[str, Any]:
+        """Get current observation for evaluation (convenience method).
+
+        Temporarily enables evaluation_mode, gets observation, then restores original mode.
+        """
+        original_mode = self.evaluation_mode
+        self.evaluation_mode = True
+        try:
+            return self.get_observation()
+        finally:
+            self.evaluation_mode = original_mode
 
     def send_action(self, action: dict[str, Any]) -> dict[str, Any]:
         """
@@ -320,15 +361,23 @@ class MiracleRobotROS2(Robot):
 
             # Handle hand_state command
             t0 = time.perf_counter()
-            hand_state_key = f"{arm}_hand_state"
-            if hand_state_key in action:
-                hand_state = int(action[hand_state_key])
-                if 1 <= hand_state <= 6:
-                    try:
-                        self.buses[arm].send_hand_command(hand_state)
-                    except Exception as e:
-                        logging.error(f"[send_action] send_hand_command failed: {e}", exc_info=True)
-                result[hand_state_key] = hand_state
+            hand_joint_names = get_hand_joint_names(arm)
+            if all(name in action for name in hand_joint_names):
+                joint_angles = [float(action[name]) for name in hand_joint_names]
+                try:
+                    self.buses[arm].send_hand_state(joint_angles)
+                except Exception as e:
+                    logging.error(f"[send_action] send_hand_state failed: {e}", exc_info=True)
+            else:
+                hand_state_key = f"{arm}_hand_state"
+                if hand_state_key in action:
+                    hand_state = int(action[hand_state_key])
+                    if 1 <= hand_state <= 6:
+                        try:
+                            self.buses[arm].send_hand_command(hand_state)
+                        except Exception as e:
+                            logging.error(f"[send_action] send_hand_command failed: {e}", exc_info=True)
+                    result[hand_state_key] = hand_state
             t_hand = time.perf_counter() - t0
 
             t_total = time.perf_counter() - t_start
@@ -342,8 +391,8 @@ class MiracleRobotROS2(Robot):
         """Open the gripper."""
         if not self.is_connected:
             raise DeviceNotConnectedError(f"{self} is not connected.")
-        # TODO: Implement gripper control via ROS2 Service
-        time.sleep(0.5)
+        for arm in self.arms:
+            self.buses[arm].send_hand_command(6)
 
     def get_last_control_joint(self) -> np.ndarray | None:
         """Get the last control_joint returned by ROS2."""
