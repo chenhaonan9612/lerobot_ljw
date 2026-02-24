@@ -167,6 +167,7 @@ class PolicyServer(services_pb2_grpc.AsyncInferenceServicer):
                 "rename_observations_processor": {"rename_map": policy_specs.rename_map},
             },
             postprocessor_overrides={"device_processor": device_override},
+            dataset_repo_id="tianqirobotic/Pick_Water_V1_Labled_filtered_static",
         )
 
         end = time.perf_counter()
