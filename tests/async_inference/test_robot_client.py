@@ -24,6 +24,7 @@ from queue import Queue
 
 import pytest
 import torch
+from unittest.mock import MagicMock
 
 # Skip entire module if grpc is not available
 pytest.importorskip("grpc")
@@ -231,3 +232,69 @@ def test_ready_to_send_observation_with_varying_threshold(robot_client, g_thresh
         robot_client.action_queue.put(act)
 
     assert robot_client._ready_to_send_observation() is expected
+
+
+def test_clear_state_for_resume(robot_client):
+    """Verify _clear_state_for_resume clears queue and resets counters."""
+    from lerobot.async_inference.helpers import TimedAction
+
+    # Fill queue with some actions
+    for i in range(5):
+        robot_client.action_queue.put(
+            TimedAction(timestamp=time.time(), timestep=i, action=torch.zeros(3))
+        )
+    robot_client.latest_action = 10
+    robot_client.action_chunk_size = 20
+    robot_client._last_sent_action = torch.ones(3)
+
+    robot_client._clear_state_for_resume()
+
+    assert robot_client.action_queue.empty()
+    assert robot_client.latest_action == -1
+    assert robot_client.action_chunk_size == -1
+    assert robot_client._last_sent_action is None
+    assert robot_client.must_go.is_set()
+
+
+def test_reset_clears_state_and_calls_server(robot_client):
+    """Verify reset() clears local state and attempts to notify server."""
+    from lerobot.async_inference.helpers import TimedAction
+
+    # Fill queue
+    for i in range(5):
+        robot_client.action_queue.put(
+            TimedAction(timestamp=time.time(), timestep=i, action=torch.zeros(3))
+        )
+    robot_client.latest_action = 10
+    robot_client.action_chunk_size = 20
+    robot_client._last_sent_action = torch.ones(3)
+
+    # Mock the gRPC stub to avoid real network calls
+    robot_client.stub = MagicMock()
+
+    robot_client.reset()
+
+    assert robot_client.action_queue.empty()
+    assert robot_client.latest_action == -1
+    assert robot_client.action_chunk_size == -1
+    assert robot_client._last_sent_action is None
+    assert robot_client.must_go.is_set()
+    # Verify ResetPolicy was called on the stub
+    robot_client.stub.ResetPolicy.assert_called_once()
+
+
+def test_mode_default_is_inference(robot_client):
+    """Verify default mode is INFERENCE."""
+    from lerobot.async_inference.robot_client import Mode
+    assert robot_client.mode == Mode.INFERENCE
+
+
+def test_set_teleop(robot_client):
+    """Verify set_teleop configures teleop attributes."""
+    mock_teleop = MagicMock()
+    mock_processor = MagicMock()
+
+    robot_client.set_teleop(mock_teleop, mock_processor)
+
+    assert robot_client.teleop is mock_teleop
+    assert robot_client.teleop_action_processor is mock_processor
