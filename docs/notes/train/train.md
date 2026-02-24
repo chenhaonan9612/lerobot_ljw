@@ -18,41 +18,41 @@ accelerate launch \
  $(which lerobot-train) \
  --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled_filtered_static \
  --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_filtered_static \
- --policy.type=pi0 \
+ --policy.type=pi05 \
  --output_dir=./outputs/pi05_piper_filtered_static_no_interpolation \
  --job_name=pi05_piper_pick_water_filtered_static_no_interpolation \
  --resume=false \
- --policy.repo_id=lerobot/pi0_base \
+ --policy.repo_id=lerobot/pi05_base \
  --policy.train_expert_only=false \
- --policy.freeze_vision_encoder=false \
- --policy.pretrained_path=lerobot/pi0_base \
+ --policy.freeze_vision_encoder=true \
+ --policy.pretrained_path=lerobot/pi05_base \
  --policy.compile_model=false \
  --policy.use_lora=true \
  --wandb.enable=true \
  --wandb.project=lerobot \
- --steps=20000 \
+ --steps=25000 \
  --policy.device=cuda \
  --batch_size=2 \
- --save_freq=3000 \
+ --save_freq=5000 \
  --use_pretrained_processor=false
 
 accelerate_ddp_config.yaml
 
 # deepspeed ZERO-2训练
 
-CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
+CUDA_VISIBLE_DEVICES=1,2,3,4,5,6,7 \
 accelerate launch \
  $(which lerobot-train) \
  --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled_filtered_static \
  --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_filtered_static \
- --policy.type=pi0 \
- --output_dir=./outputs/pi0_piper_filtered_static_no_interpolation \
- --job_name=pi0_piper_pick_water_filtered_static_no_interpolation \
+ --policy.type=pi05 \
+ --output_dir=./outputs/pi05_piper_filtered_static_no_interpolation \
+ --job_name=pi05_piper_pick_water_filtered_static_no_interpolation \
  --resume=false \
- --policy.repo_id=lerobot/pi0_base \
+ --policy.repo_id=lerobot/pi05_base \
  --policy.train_expert_only=false \
- --policy.freeze_vision_encoder=false \
- --policy.pretrained_path=lerobot/pi0_base \
+ --policy.freeze_vision_encoder=true \
+ --policy.pretrained_path=lerobot/pi05_base \
  --policy.compile_model=false \
  --policy.gradient_checkpointing=true \
  --policy.use_lora=true \
@@ -61,5 +61,5 @@ accelerate launch \
  --steps=30000 \
  --policy.device=cuda \
  --batch_size=8 \
- --save_freq=5000 \
+ --save_freq=1 \
  --use_pretrained_processor=false
