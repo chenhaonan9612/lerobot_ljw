@@ -118,6 +118,16 @@ class PolicyServer(services_pb2_grpc.AsyncInferenceServicer):
 
         return services_pb2.Empty()
 
+    def ResetPolicy(self, request, context):  # noqa: N802
+        """Reset policy state for a new inference episode.
+        Called by the client when the user triggers a full reset (← key)."""
+        client_id = context.peer()
+        self.logger.info(f"ResetPolicy requested by {client_id}")
+        self._reset_server()
+        self.shutdown_event.clear()
+        self.last_processed_obs = None
+        return services_pb2.Empty()
+
     def SendPolicyInstructions(self, request, context):  # noqa: N802
         """Receive policy instructions from the robot client"""
 
