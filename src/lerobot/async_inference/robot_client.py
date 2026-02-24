@@ -38,6 +38,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import asdict
+from enum import Enum
 from pprint import pformat
 from queue import Queue
 from typing import Any
@@ -81,6 +82,45 @@ from .helpers import (
 )
 
 
+class Mode(Enum):
+    INFERENCE = "inference"
+    TELEOP = "teleop"
+
+
+def _init_keyboard_events():
+    """Initialize keyboard listener for RobotClient mode switching.
+    Returns (listener, events) tuple. listener is None in headless environments."""
+    events = {
+        "reset_inference": False,
+        "enter_teleop": False,
+        "exit_teleop": False,
+    }
+
+    try:
+        from pynput import keyboard
+    except Exception:
+        logging.warning("pynput not available. Keyboard controls disabled.")
+        return None, events
+
+    def on_press(key):
+        try:
+            if key == keyboard.Key.left:
+                logging.info("← pressed: reset inference")
+                events["reset_inference"] = True
+            elif key == keyboard.Key.up:
+                logging.info("↑ pressed: enter teleop")
+                events["enter_teleop"] = True
+            elif key == keyboard.Key.down:
+                logging.info("↓ pressed: exit teleop")
+                events["exit_teleop"] = True
+        except Exception as e:
+            logging.error(f"Error handling key press: {e}")
+
+    listener = keyboard.Listener(on_press=on_press)
+    listener.start()
+    return listener, events
+
+
 class RobotClient:
     prefix = "robot_client"
     logger = get_logger(prefix)
@@ -122,6 +162,8 @@ class RobotClient:
         self.action_chunk_size = -1
 
         self._chunk_size_threshold = config.chunk_size_threshold
+        self._deadband_threshold = config.deadband_threshold
+        self._last_sent_action: torch.Tensor | None = None
 
         self.action_queue = Queue()
         self.action_queue_lock = threading.Lock()  # Protect queue operations
@@ -136,6 +178,12 @@ class RobotClient:
         # Use an event for thread-safe coordination
         self.must_go = threading.Event()
         self.must_go.set()  # Initially set - observations qualify for direct processing
+
+        # Mode state machine
+        self.mode = Mode.INFERENCE
+
+        # Keyboard events
+        self.keyboard_listener, self.keyboard_events = _init_keyboard_events()
 
     @property
     def running(self):
@@ -379,9 +427,22 @@ class RobotClient:
         # Action is already absolute (relative-to-absolute conversion done in policy_server postprocessor)
         action_tensor = timed_action.get_action()
 
+        # Deadband filter: skip actions with negligible change to reduce jitter
+        if self._deadband_threshold > 0 and self._last_sent_action is not None:
+            max_change = (action_tensor - self._last_sent_action).abs().max().item()
+            if max_change < self._deadband_threshold:
+                self.logger.debug(
+                    f"Action #{timed_action.get_timestep()} suppressed by deadband "
+                    f"(max_change={max_change:.6f} < threshold={self._deadband_threshold})"
+                )
+                with self.latest_action_lock:
+                    self.latest_action = timed_action.get_timestep()
+                return None
+
         _performed_action = self.robot.send_action(
             self._action_tensor_to_action_dict(action_tensor)
         )
+        self._last_sent_action = action_tensor
         with self.latest_action_lock:
             self.latest_action = timed_action.get_timestep()
 
@@ -492,7 +553,10 @@ def async_client_with_dynamic_instruction(cfg: RobotClientConfig):
 
     if client.start():
         action_receiver_thread = threading.Thread(target=client.receive_actions, daemon=True)
+        control_loop_thread = threading.Thread(target=client.control_loop, args=(cfg.task,), daemon=True)
+
         action_receiver_thread.start()
+        control_loop_thread.start()
 
         try:
             while True:
@@ -506,6 +570,7 @@ def async_client_with_dynamic_instruction(cfg: RobotClientConfig):
         finally:
             client.stop()
             action_receiver_thread.join()
+            control_loop_thread.join()
             if cfg.debug_visualize_queue_size:
                 visualize_action_queue_size(client.action_queue_size)
 
