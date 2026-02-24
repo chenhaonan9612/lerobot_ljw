@@ -12,12 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from __future__ import annotations
+
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import torch
 
 from lerobot.robots.config import RobotConfig
+
+if TYPE_CHECKING:
+    from lerobot.teleoperators.gamepad.configuration_gamepad import GamepadTeleopConfig
 
 from .constants import (
     DEFAULT_FPS,
@@ -31,6 +37,7 @@ AGGREGATE_FUNCTIONS = {
     "latest_only": lambda old, new: new,
     "average": lambda old, new: 0.5 * old + 0.5 * new,
     "conservative": lambda old, new: 0.7 * old + 0.3 * new,
+    "old_only": lambda old, new: old,
 }
 
 
@@ -135,6 +142,23 @@ class RobotClientConfig:
     aggregate_fn_name: str = field(
         default="weighted_average",
         metadata={"help": f"Name of aggregate function to use. Options: {list(AGGREGATE_FUNCTIONS.keys())}"},
+    )
+
+    # Deadband threshold: actions with change below this value are suppressed to reduce jitter
+    deadband_threshold: float = field(
+        default=0.0, metadata={"help": "Deadband threshold for action filtering. Actions with max absolute change below this value are skipped."}
+    )
+
+    # Teleop configuration (optional, None = no teleop support)
+    teleop: "GamepadTeleopConfig | None" = field(
+        default=None,
+        metadata={"help": "Gamepad teleop config. If set, enables keyboard teleop mode switching."},
+    )
+
+    # Home position for reset (joint angles in radians, None = use robot default)
+    home_position: list[float] | None = field(
+        default=None,
+        metadata={"help": "Joint positions for robot homing on reset. None uses robot default init position."},
     )
 
     # Debug configuration
