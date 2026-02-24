@@ -629,13 +629,38 @@ class RobotClient:
 
         while self.running:
             control_loop_start = time.perf_counter()
-            """Control loop: (1) Performing actions, when available"""
-            if self.actions_available():
-                _performed_action = self.control_loop_action(verbose)
 
-            """Control loop: (2) Streaming observations to the remote policy server"""
-            if self._ready_to_send_observation():
-                _captured_observation = self.control_loop_observation(task, verbose)
+            # Check keyboard events
+            if self.keyboard_events.get("reset_inference"):
+                self.keyboard_events["reset_inference"] = False
+                self.mode = Mode.INFERENCE
+                self.reset()
+                continue
+
+            if self.keyboard_events.get("enter_teleop"):
+                self.keyboard_events["enter_teleop"] = False
+                if self.teleop is not None:
+                    self.mode = Mode.TELEOP
+                    self.logger.info("Entering teleop mode")
+                else:
+                    self.logger.warning("Teleop not configured, ignoring enter_teleop")
+
+            if self.keyboard_events.get("exit_teleop"):
+                self.keyboard_events["exit_teleop"] = False
+                self._clear_state_for_resume()
+                self.mode = Mode.INFERENCE
+                self.logger.info("Exiting teleop, resuming inference")
+
+            if self.mode == Mode.TELEOP:
+                self._teleop_step()
+            elif self.mode == Mode.INFERENCE:
+                """Control loop: (1) Performing actions, when available"""
+                if self.actions_available():
+                    _performed_action = self.control_loop_action(verbose)
+
+                """Control loop: (2) Streaming observations to the remote policy server"""
+                if self._ready_to_send_observation():
+                    _captured_observation = self.control_loop_observation(task, verbose)
 
             self.logger.debug(f"Control loop (ms): {(time.perf_counter() - control_loop_start) * 1000:.2f}")
             # Dynamically adjust sleep time to maintain the desired control frequency
