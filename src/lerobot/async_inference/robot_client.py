@@ -241,6 +241,70 @@ class RobotClient:
         self.channel.close()
         self.logger.debug("Client stopped, channel closed")
 
+    def reset(self):
+        """Full reset: clear queue, reset counters, notify server, robot go home."""
+        self.logger.info("Resetting inference state...")
+
+        # 1. Clear action queue
+        with self.action_queue_lock:
+            self.action_queue = Queue()
+
+        # 2. Reset counters
+        with self.latest_action_lock:
+            self.latest_action = -1
+        self.action_chunk_size = -1
+        self._last_sent_action = None
+
+        # 3. Reset must_go event
+        self.must_go.set()
+
+        # 4. Notify policy server to reset
+        try:
+            self.stub.ResetPolicy(services_pb2.Empty())
+            self.logger.info("Policy server reset successfully")
+        except grpc.RpcError as e:
+            self.logger.error(f"Failed to reset policy server: {e}")
+
+        # 5. Robot go home
+        try:
+            if self.config.home_position is not None:
+                home_dict = {
+                    name: pos
+                    for name, pos in zip(self.robot.action_features.keys(), self.config.home_position)
+                }
+            elif hasattr(self.robot, 'bus') and hasattr(self.robot.bus, 'init_joint_position'):
+                motor_names = list(self.robot.bus.motors.keys())
+                home_dict = {
+                    name: pos
+                    for name, pos in zip(motor_names, self.robot.bus.init_joint_position)
+                }
+            else:
+                self.logger.warning("No home position configured, skipping robot homing")
+                home_dict = None
+
+            if home_dict is not None:
+                self.robot.send_action(home_dict)
+                self.logger.info(f"Robot homing to: {home_dict}")
+        except Exception as e:
+            self.logger.error(f"Failed to home robot: {e}")
+
+        self.logger.info("Reset complete")
+
+    def _clear_state_for_resume(self):
+        """Clear action/obs state for resuming inference after teleop."""
+        with self.action_queue_lock:
+            self.action_queue = Queue()
+
+        with self.latest_action_lock:
+            self.latest_action = -1
+        self._last_sent_action = None
+        self.action_chunk_size = -1
+
+        # Trigger immediate observation processing
+        self.must_go.set()
+
+        self.logger.info("State cleared for inference resume")
+
     def send_observation(
         self,
         obs: TimedObservation,
