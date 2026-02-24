@@ -185,6 +185,10 @@ class RobotClient:
         # Keyboard events
         self.keyboard_listener, self.keyboard_events = _init_keyboard_events()
 
+        # Teleop (configured via set_teleop())
+        self.teleop = None
+        self.teleop_action_processor = None
+
     @property
     def running(self):
         return not self.shutdown_event.is_set()
@@ -304,6 +308,39 @@ class RobotClient:
         self.must_go.set()
 
         self.logger.info("State cleared for inference resume")
+
+    def set_teleop(self, teleop, teleop_action_processor=None):
+        """Configure gamepad teleop for manual override mode.
+
+        Args:
+            teleop: GamepadTeleop instance (already connected)
+            teleop_action_processor: Optional processor pipeline for teleop actions (delta -> absolute)
+        """
+        self.teleop = teleop
+        self.teleop_action_processor = teleop_action_processor
+        self.logger.info("Teleop configured for manual override")
+
+    def _teleop_step(self):
+        """Execute one step of gamepad teleop control."""
+        if self.teleop is None:
+            self.logger.warning("Teleop not configured, cannot execute teleop step")
+            return
+
+        try:
+            # Get delta action from gamepad
+            teleop_action = self.teleop.get_action()
+
+            # Get current observation for processor context
+            raw_obs = self.robot.get_observation()
+
+            # Process action through pipeline if available
+            if self.teleop_action_processor is not None:
+                teleop_action = self.teleop_action_processor((teleop_action, raw_obs))
+
+            # Send action to robot
+            self.robot.send_action(teleop_action)
+        except Exception as e:
+            self.logger.error(f"Teleop step error: {e}")
 
     def send_observation(
         self,
