@@ -28,16 +28,6 @@ from typing_extensions import Unpack
 
 from lerobot.utils.import_utils import _transformers_available
 
-# PEFT library for LoRA fine-tuning
-try:
-    from peft import LoraConfig, get_peft_model
-
-    PEFT_AVAILABLE = True
-except ImportError:
-    PEFT_AVAILABLE = False
-    LoraConfig = None
-    get_peft_model = None
-
 # Conditional import for type checking and lazy loading
 if TYPE_CHECKING or _transformers_available:
     from transformers.models.auto import CONFIG_MAPPING
@@ -51,6 +41,7 @@ else:
     PaliGemmaForConditionalGeneration = None
 
 from lerobot.configs.policies import PreTrainedConfig
+from lerobot.policies.lora import apply_lora_to_pi0_model, get_lora_param_count
 from lerobot.policies.pi0.configuration_pi0 import DEFAULT_IMAGE_SIZE, PI0Config
 from lerobot.policies.pretrained import PreTrainedPolicy, T
 from lerobot.policies.rtc.modeling_rtc import RTCProcessor
@@ -351,12 +342,6 @@ class PaliGemmaWithExpertModel(
         image_size: int = DEFAULT_IMAGE_SIZE,
         freeze_vision_encoder: bool = False,
         train_expert_only: bool = False,
-        # LoRA parameters
-        use_lora: bool = False,
-        lora_rank: int = 16,
-        lora_alpha: int = 32,
-        lora_dropout: float = 0.05,
-        lora_target_modules: list[str] | None = None,
     ):
         if use_adarms is None:
             use_adarms = [False, False]
@@ -405,17 +390,6 @@ class PaliGemmaWithExpertModel(
         self.to_bfloat16_for_selected_params(precision)
         self._set_requires_grad()
 
-        # Store LoRA configuration
-        self.use_lora = use_lora
-        self.lora_rank = lora_rank
-        self.lora_alpha = lora_alpha
-        self.lora_dropout = lora_dropout
-        self.lora_target_modules = lora_target_modules or ["q_proj", "v_proj"]
-
-        # Apply LoRA if enabled
-        if use_lora:
-            self._apply_lora()
-
     def to_bfloat16_for_selected_params(self, precision: Literal["bfloat16", "float32"] = "bfloat16"):
         if precision == "bfloat16":
             self.to(dtype=torch.bfloat16)
@@ -447,36 +421,6 @@ class PaliGemmaWithExpertModel(
             self.paligemma.eval()
             for param in self.paligemma.parameters():
                 param.requires_grad = False
-
-    def _apply_lora(self):
-        """Apply LoRA adapters to PaliGemma and Gemma Expert models."""
-        if not PEFT_AVAILABLE:
-            raise ImportError(
-                "PEFT library is required for LoRA fine-tuning. "
-                "Install it with: pip install peft"
-            )
-
-        lora_config = LoraConfig(
-            r=self.lora_rank,
-            lora_alpha=self.lora_alpha,
-            target_modules=self.lora_target_modules,
-            lora_dropout=self.lora_dropout,
-            bias="none",
-            task_type="FEATURE_EXTRACTION",
-        )
-
-        # Apply LoRA to PaliGemma language model (VLM) if not train_expert_only
-        if not self.train_expert_only:
-            self.paligemma.model.language_model = get_peft_model(self.paligemma.model.language_model, lora_config)
-            self.paligemma.model.language_model.print_trainable_parameters()
-
-        # Apply LoRA to Gemma Expert (Action Expert)
-        self.gemma_expert.model = get_peft_model(self.gemma_expert.model, lora_config)
-        self.gemma_expert.model.print_trainable_parameters()
-
-        # Freeze lm_head (it's outside the model submodule, so get_peft_model doesn't freeze it)
-        for param in self.gemma_expert.lm_head.parameters():
-            param.requires_grad = False
 
     def train(self, mode: bool = True):
         super().train(mode)
@@ -614,12 +558,6 @@ class PI0Pytorch(nn.Module):  # see openpi `PI0Pytorch`
             image_size=config.image_resolution[0],
             freeze_vision_encoder=config.freeze_vision_encoder,
             train_expert_only=config.train_expert_only,
-            # LoRA parameters
-            use_lora=config.use_lora,
-            lora_rank=config.lora_rank,
-            lora_alpha=config.lora_alpha,
-            lora_dropout=config.lora_dropout,
-            lora_target_modules=config.lora_target_modules,
         )
 
         self.action_in_proj = nn.Linear(config.max_action_dim, action_expert_config.width)
@@ -628,29 +566,6 @@ class PI0Pytorch(nn.Module):  # see openpi `PI0Pytorch`
         self.state_proj = nn.Linear(config.max_state_dim, action_expert_config.width)
         self.action_time_mlp_in = nn.Linear(2 * action_expert_config.width, action_expert_config.width)
         self.action_time_mlp_out = nn.Linear(action_expert_config.width, action_expert_config.width)
-
-        # When using LoRA, ensure projection layers are trainable
-        if config.use_lora:
-            logging.info("LoRA enabled: ensuring projection layers are trainable")
-            for param in self.action_in_proj.parameters():
-                param.requires_grad = True
-            for param in self.action_out_proj.parameters():
-                param.requires_grad = True
-            for param in self.state_proj.parameters():
-                param.requires_grad = True
-            for param in self.action_time_mlp_in.parameters():
-                param.requires_grad = True
-            for param in self.action_time_mlp_out.parameters():
-                param.requires_grad = True
-
-            # Log total trainable parameters
-            trainable_params = sum(p.numel() for p in self.parameters() if p.requires_grad)
-            total_params = sum(p.numel() for p in self.parameters())
-            logging.info(
-                f"PI0Pytorch total: trainable params: {trainable_params:,} || "
-                f"all params: {total_params:,} || "
-                f"trainable%: {100 * trainable_params / total_params:.4f}"
-            )
 
         # Initialize gradient checkpointing flag
         self.gradient_checkpointing_enabled = False
@@ -1038,6 +953,14 @@ class PI0Policy(PreTrainedPolicy):
 
         self.model.to(config.device)
 
+        # LoRA state tracking
+        # Note: LoRA is NOT applied here during __init__ because from_pretrained()
+        # loads weights AFTER __init__. LoRA must be applied AFTER weights are loaded.
+        # For direct construction without from_pretrained, call apply_lora_if_needed() manually,
+        # or it will be applied automatically when from_pretrained finishes.
+        self._lora_enabled = False
+        self._lora_pending = (config.lora_config is not None and config.lora_config.enabled)
+
         self.reset()
 
     @classmethod
@@ -1109,6 +1032,10 @@ class PI0Policy(PreTrainedPolicy):
             except Exception as e:
                 print(f"Could not load state dict from remote files: {e}")
                 print("Returning model without loading pretrained weights")
+                # Still apply LoRA even without pretrained weights
+                if hasattr(model, '_lora_pending') and model._lora_pending:
+                    model._apply_lora()
+                    model._lora_pending = False
                 return model
 
             # First, fix any key differences # see openpi `model.py, _fix_pytorch_state_dict_keys`
@@ -1157,6 +1084,11 @@ class PI0Policy(PreTrainedPolicy):
 
         except Exception as e:
             print(f"Warning: Could not remap state dict keys: {e}")
+
+        # Apply LoRA after weights are loaded (critical order: load weights → apply LoRA → freeze)
+        if hasattr(model, '_lora_pending') and model._lora_pending:
+            model._apply_lora()
+            model._lora_pending = False
 
         return model
 
@@ -1211,7 +1143,29 @@ class PI0Policy(PreTrainedPolicy):
         return fixed_state_dict
 
     def get_optim_params(self) -> dict:
+        if self._lora_enabled:
+            # In LoRA mode, only optimize trainable parameters
+            # This avoids allocating optimizer states for frozen parameters, saving VRAM
+            trainable_params = [p for p in self.parameters() if p.requires_grad]
+            logging.info(f"LoRA mode: optimizing {len(trainable_params)} parameter groups")
+            return trainable_params
         return self.parameters()
+
+    def _apply_lora(self):
+        """Apply LoRA adapters to the model."""
+        logging.info("Applying LoRA adapters to PI0 model...")
+        frozen_count, trainable_count = apply_lora_to_pi0_model(
+            self.model, self.config.lora_config
+        )
+        self._lora_enabled = True
+        param_info = get_lora_param_count(self.model)
+        logging.info(
+            f"LoRA applied: {trainable_count:,} trainable params, {frozen_count:,} frozen params"
+        )
+        logging.info(
+            f"  LoRA params: {param_info['lora_params']:,}, "
+            f"Non-LoRA trainable: {param_info['non_lora_trainable_params']:,}"
+        )
 
     def reset(self):
         """Reset internal state - called when environment resets."""
