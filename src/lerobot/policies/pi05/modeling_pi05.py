@@ -926,7 +926,8 @@ class PI05Policy(PreTrainedPolicy):
         self.model.to(config.device)
 
         # LoRA state tracking (same as PI0Policy)
-        # LoRA is NOT applied here because from_pretrained() loads weights AFTER __init__.
+        # LoRA is not applied during __init__; from_pretrained() handles injection order
+        # based on checkpoint contents (LoRA checkpoint vs base checkpoint).
         self._lora_enabled = False
         self._lora_pending = (config.lora_config is not None and config.lora_config.enabled)
 
@@ -1027,6 +1028,14 @@ class PI05Policy(PreTrainedPolicy):
             if remap_count > 0:
                 print(f"Remapped {remap_count} state dict keys")
 
+            # If checkpoint already contains LoRA adapter tensors, LoRA modules must exist
+            # before loading or adapter weights will be treated as unexpected keys.
+            checkpoint_has_lora = any(".lora_" in key for key in remapped_state_dict)
+            if checkpoint_has_lora and hasattr(model, "_lora_pending") and model._lora_pending:
+                print("Detected LoRA weights in checkpoint; applying LoRA modules before loading")
+                model._apply_lora()
+                model._lora_pending = False
+
             # Load the remapped state dict into the model
             missing_keys, unexpected_keys = model.load_state_dict(remapped_state_dict, strict=strict)
 
@@ -1056,7 +1065,7 @@ class PI05Policy(PreTrainedPolicy):
         except Exception as e:
             print(f"Warning: Could not remap state dict keys: {e}")
 
-        # Apply LoRA after weights are loaded (critical order: load weights → apply LoRA → freeze)
+        # For base checkpoints (without LoRA tensors), apply LoRA after loading base weights.
         if hasattr(model, '_lora_pending') and model._lora_pending:
             model._apply_lora()
             model._lora_pending = False

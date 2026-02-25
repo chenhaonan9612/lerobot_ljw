@@ -53,7 +53,7 @@ def main():
     init_logging()
 
     camera_config = {
-        "front": OpenCVCameraConfig(index_or_path="/dev/video8", width=640, height=480, fps=FPS),
+        "front": OpenCVCameraConfig(index_or_path="/dev/video2", width=640, height=480, fps=FPS),
         "wrist": RealSenseCameraConfig(serial_number_or_name="418222063022", width=640, height=480, fps=FPS),
     }
     robot_config = PiperRobotConfig(
