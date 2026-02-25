@@ -13,53 +13,121 @@ fsdp不支持pi0，pi05
 
 # DDP训练
 
-CUDA_VISIBLE_DEVICES=1,2,3,4,5,6,7 \
+CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
 accelerate launch \
  $(which lerobot-train) \
  --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled_filtered_static \
  --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_filtered_static \
- --policy.type=pi0 \
- --output_dir=./outputs/pi05_piper_filtered_static_no_interpolation \
- --job_name=pi05_piper_pick_water_filtered_static_no_interpolation \
+ --policy.type=pi05 \
+ --output_dir=./outputs/pi05_piper_filtered_static_no_interpolation_lora \
+ --job_name=pi05_piper_pick_water_filtered_static_no_interpolation_lora \
  --resume=false \
- --policy.repo_id=lerobot/pi0_base \
+ --policy.repo_id=lerobot/pi05_base \
  --policy.train_expert_only=false \
- --policy.freeze_vision_encoder=false \
- --policy.pretrained_path=lerobot/pi0_base \
+ --policy.freeze_vision_encoder=true \
+ --policy.pretrained_path=lerobot/pi05_base \
  --policy.compile_model=false \
- --policy.use_lora=true \
+ --policy.lora_config.enabled=true \
+ --policy.lora_config.attn_rank=16 \
+ --policy.lora_config.ffn_rank=16 \
+ --policy.lora_config.train_vision_encoder=false \
+ --policy.gradient_checkpointing=true \
  --wandb.enable=true \
  --wandb.project=lerobot \
- --steps=20000 \
+ --steps=24000 \
  --policy.device=cuda \
- --batch_size=2 \
- --save_freq=3000 \
+ --batch_size=8 \
+ --gradient_accumulation_steps=4 \
+ --save_freq=4000 \
  --use_pretrained_processor=false
 
 accelerate_ddp_config.yaml
 
 # deepspeed ZERO-2训练
 
-CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
+CUDA_VISIBLE_DEVICES=1,2,3,4,5,6,7 \
 accelerate launch \
  $(which lerobot-train) \
  --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled_filtered_static \
  --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_filtered_static \
- --policy.type=pi0 \
- --output_dir=./outputs/pi0_piper_filtered_static_no_interpolation \
- --job_name=pi0_piper_pick_water_filtered_static_no_interpolation \
+ --policy.type=pi05 \
+ --output_dir=./outputs/pi05_piper_filtered_static_no_interpolation \
+ --job_name=pi05_piper_pick_water_filtered_static_no_interpolation \
  --resume=false \
- --policy.repo_id=lerobot/pi0_base \
+ --policy.repo_id=lerobot/pi05_base \
  --policy.train_expert_only=false \
- --policy.freeze_vision_encoder=false \
- --policy.pretrained_path=lerobot/pi0_base \
+ --policy.freeze_vision_encoder=true \
+ --policy.pretrained_path=lerobot/pi05_base \
  --policy.compile_model=false \
  --policy.gradient_checkpointing=true \
- --policy.use_lora=true \
+ --policy.lora_config.enabled=true \
+ --policy.lora_config.attn_rank=16 \
+ --policy.lora_config.ffn_rank=16 \
+ --policy.lora_config.train_vision_encoder=true \
  --wandb.enable=true \
  --wandb.project=lerobot \
  --steps=30000 \
  --policy.device=cuda \
  --batch_size=8 \
- --save_freq=5000 \
+ --gradient_accumulation_steps=1 \
+ --save_freq=1 \
  --use_pretrained_processor=false
+
+# 梯度累积 (Gradient Accumulation)
+
+使用 `--gradient_accumulation_steps=N` 可以在不增加显存的情况下模拟更大的batch size。
+
+**计算公式：**
+
+```
+effective_batch_size = batch_size × num_gpus × gradient_accumulation_steps
+```
+
+**示例：**
+
+- `--batch_size=2 --gradient_accumulation_steps=4`，7卡DDP
+  - effective_batch = 2 × 7 × 4 = **56**
+- `--batch_size=8 --gradient_accumulation_steps=1`，7卡DDP
+  - effective_batch = 8 × 7 × 1 = **56**
+
+前者显存占用更小，但训练速度稍慢（需要4次前向/反向才更新一次参数）。
+
+**工作原理：**
+
+- Accelerate的 `accumulate()` 上下文管理器自动处理：
+  - 在中间步骤跳过 `optimizer.step()` 和 `zero_grad()`
+  - 在中间步骤禁用DDP梯度同步（减少通信开销）
+  - 自动对loss进行缩放（除以accumulation_steps）
+
+# LoRA参数说明
+
+LoRA通过 `--policy.lora_config.*` 配置，主要参数：
+
+| 参数                    | 默认值 | 说明                                                                            |
+| ----------------------- | ------ | ------------------------------------------------------------------------------- |
+| `enabled`               | false  | 是否启用LoRA                                                                    |
+| `attn_rank`             | 16     | 注意力模块LoRA秩 (q/k/v/o_proj)                                                 |
+| `ffn_rank`              | 16     | FFN模块LoRA秩 (gate/up/down_proj)                                               |
+| `attn_alpha`            | 16.0   | 注意力模块LoRA缩放因子                                                          |
+| `ffn_alpha`             | 16.0   | FFN模块LoRA缩放因子                                                             |
+| `dropout`               | 0.0    | LoRA dropout                                                                    |
+| `apply_to`              | "all"  | LoRA应用范围: all / paligemma_only / expert_only / paligemma_attn / expert_attn |
+| `train_vision_encoder`  | true   | 是否训练视觉编码器(SigLIP)                                                      |
+| `train_non_lora_layers` | true   | 是否训练非LoRA层(action projections等)                                          |
+
+# Python中调用lora
+
+```python
+from lerobot.policies.pi0.configuration_pi0 import PI0Config
+from lerobot.policies.lora import LoRATrainingConfig
+
+cfg = PI0Config(
+    lora_config=LoRATrainingConfig(
+        enabled=True,
+        attn_rank=16,
+        ffn_rank=16,
+        apply_to="all",
+        train_vision_encoder=False,
+    )
+)
+```

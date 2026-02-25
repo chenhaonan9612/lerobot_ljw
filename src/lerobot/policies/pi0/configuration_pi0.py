@@ -20,6 +20,7 @@ from lerobot.configs.policies import PreTrainedConfig
 from lerobot.configs.types import FeatureType, NormalizationMode, PolicyFeature
 from lerobot.optim.optimizers import AdamWConfig
 from lerobot.optim.schedulers import CosineDecayWithWarmupSchedulerConfig
+from lerobot.policies.lora import LoRATrainingConfig
 from lerobot.policies.rtc.configuration_rtc import RTCConfig
 from lerobot.utils.constants import OBS_IMAGES
 
@@ -80,14 +81,10 @@ class PI0Config(PreTrainedConfig):
     freeze_vision_encoder: bool = False  # Freeze only the vision encoder
     train_expert_only: bool = False  # Freeze entire VLM, train only action expert and projections
 
-    # LoRA fine-tuning settings
-    use_lora: bool = False  # Whether to enable LoRA fine-tuning
-    lora_rank: int = 16  # LoRA rank (r parameter)
-    lora_alpha: int = 32  # LoRA alpha scaling factor (typically 2x rank)
-    lora_dropout: float = 0.05  # Dropout probability for LoRA layers
-    lora_target_modules: list[str] = field(
-        default_factory=lambda: ["q_proj", "v_proj"]
-    )  # Target modules for LoRA
+    # LoRA training configuration
+    # Set lora_config to enable LoRA fine-tuning with reduced memory usage.
+    # Example: LoRATrainingConfig(enabled=True, attn_rank=16, ffn_rank=16)
+    lora_config: LoRATrainingConfig | None = None
 
     # Optimizer settings: see openpi `AdamW``
     optimizer_lr: float = 2.5e-5  # see openpi `CosineDecaySchedule: peak_lr`
