@@ -16,14 +16,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
 
 import torch
 
 from lerobot.robots.config import RobotConfig
-
-if TYPE_CHECKING:
-    from lerobot.teleoperators.gamepad.configuration_gamepad import GamepadTeleopConfig
+from lerobot.teleoperators.gamepad.configuration_gamepad import GamepadTeleopConfig  # noqa: F401  # needed at runtime for draccus
 
 from .constants import (
     DEFAULT_FPS,
