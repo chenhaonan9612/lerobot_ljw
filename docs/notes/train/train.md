@@ -76,7 +76,7 @@ accelerate launch \
 # 梯度累积 (Gradient Accumulation)
 
 使用 `--gradient_accumulation_steps=N` 可以在不增加显存的情况下模拟更大的batch size。
-
+lerobot/pi05_base
 **计算公式：**
 
 ```
@@ -130,4 +130,113 @@ cfg = PI0Config(
         train_vision_encoder=False,
     )
 )
+```
+
+# Libero 训练
+
+## Libero 任务套件
+
+| 套件名称         | 说明         | 任务数 | 最大步长 |
+| ---------------- | ------------ | ------ | -------- |
+| `libero_spatial` | 空间关系推理 | 10     | 280      |
+| `libero_object`  | 物体操作     | 10     | 280      |
+| `libero_goal`    | 目标条件任务 | 10     | 300      |
+| `libero_10`      | 长时序任务   | 10     | 520      |
+| `libero_90`      | 短时序任务   | 90     | 400      |
+
+## DDP + LoRA 训练 Libero 所有任务 (PI0.5)
+
+```bash
+# 设置渲染后端 (无头服务器必须)
+export MUJOCO_GL=egl
+
+CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
+accelerate launch \
+  $(which lerobot-train) \
+  --dataset.repo_id=HuggingFaceVLA/libero \
+  --policy.type=pi05 \
+  --policy.pretrained_path=lerobot/pi05_base \
+  --policy.repo_id=${HF_USER}/pi05_libero_all_tasks \
+  --policy.n_action_steps=10 \
+	--policy.chunk_size=10 \
+  --output_dir=./outputs/pi05_libero_all_tasks \
+  --job_name=pi05_libero_all_tasks \
+  --env.type=libero \
+  --env.task=libero_spatial,libero_object,libero_goal,libero_10,libero_90 \
+  --resume=false \
+  --eval_freq=0 \
+  --policy.train_expert_only=false \
+  --policy.freeze_vision_encoder=false \
+  --policy.compile_model=false \
+  --policy.gradient_checkpointing=true \
+  --policy.lora_config.enabled=true \
+  --policy.lora_config.attn_rank=16 \
+  --policy.lora_config.ffn_rank=16 \
+  --policy.lora_config.train_vision_encoder=true \
+  --wandb.enable=true \
+  --wandb.project=lerobot \
+  --steps=28000 \
+  --batch_size=1 \
+  --gradient_accumulation_steps=8 \
+  --save_freq=4000 \
+  --use_pretrained_processor=false 2>&1 | tee train_libero.log
+```
+
+**说明：**
+
+- effective_batch_size = 4 × 8 GPUs × 8 accumulation = **256**
+- 使用 `--env.task` 逗号分隔可同时训练多个任务套件
+- `--policy.freeze_vision_encoder=true` 冻结视觉编码器以节省显存
+
+## 单个任务套件训练 (libero_10)
+
+```bash
+export MUJOCO_GL=egl
+
+CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
+accelerate launch \
+  $(which lerobot-train) \
+  --dataset.repo_id=HuggingFaceVLA/libero \
+  --policy.type=pi05 \
+  --policy.pretrained_path=lerobot/pi05_base \
+  --policy.repo_id=${HF_USER}/pi05_libero_10 \
+  --output_dir=./outputs/pi05_libero_10 \
+  --job_name=pi05_libero_10 \
+  --env.type=libero \
+  --env.task=libero_10 \
+  --resume=false \
+  --eval_freq=0 \
+  --policy.train_expert_only=false \
+  --policy.freeze_vision_encoder=true \
+  --policy.compile_model=false \
+  --policy.gradient_checkpointing=true \
+  --policy.lora_config.enabled=true \
+  --policy.lora_config.attn_rank=16 \
+  --policy.lora_config.ffn_rank=16 \
+  --policy.lora_config.train_vision_encoder=false \
+  --wandb.enable=true \
+  --wandb.project=lerobot \
+  --steps=6000 \
+  --batch_size=4 \
+  --gradient_accumulation_steps=8 \
+  # --eval_freq=1000 \
+  # --eval.batch_size=1 \
+  # --eval.n_episodes=10 \
+  --save_freq=1000 \
+  --use_pretrained_processor=false
+```
+
+## Libero 评估
+
+```bash
+export MUJOCO_GL=egl
+
+lerobot-eval \
+  --policy.path=./outputs/pi05_libero_all_tasks/checkpoints/last/pretrained_model \
+  --env.type=libero \
+  --env.task=libero_spatial,libero_object,libero_goal,libero_10 \
+  --eval.batch_size=1 \
+  --eval.n_episodes=10 \
+  --policy.n_action_steps=10 \
+  --output_dir=./eval_logs/
 ```

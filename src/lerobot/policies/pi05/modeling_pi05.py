@@ -923,7 +923,10 @@ class PI05Policy(PreTrainedPolicy):
         if config.gradient_checkpointing:
             self.model.gradient_checkpointing_enable()
 
-        self.model.to(config.device)
+        # Defer .to(device) when LoRA is pending so that _apply_lora + weight
+        # loading can happen on CPU first, avoiding a transient OOM on GPU.
+        if not (config.lora_config is not None and config.lora_config.enabled):
+            self.model.to(config.device)
 
         # LoRA state tracking (same as PI0Policy)
         # LoRA is not applied during __init__; from_pretrained() handles injection order
@@ -1006,6 +1009,7 @@ class PI05Policy(PreTrainedPolicy):
                 if hasattr(model, '_lora_pending') and model._lora_pending:
                     model._apply_lora()
                     model._lora_pending = False
+                model.model.to(config.device)
                 return model
 
             # First, fix any key differences # see openpi `model.py, _fix_pytorch_state_dict_keys`
@@ -1069,6 +1073,9 @@ class PI05Policy(PreTrainedPolicy):
         if hasattr(model, '_lora_pending') and model._lora_pending:
             model._apply_lora()
             model._lora_pending = False
+
+        # Move to target device after all CPU-side work (LoRA injection + weight loading) is done.
+        model.model.to(config.device)
 
         return model
 
