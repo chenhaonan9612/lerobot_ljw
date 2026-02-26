@@ -6,11 +6,13 @@ Adapted from https://github.com/Physical-Intelligence/openpi/pull/854
 import logging
 import math
 from dataclasses import dataclass, field
-from typing import Literal
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+
+# Valid values for LoRATrainingConfig.apply_to
+_VALID_APPLY_TO = {"all", "paligemma_only", "expert_only", "paligemma_attn", "expert_attn"}
 
 
 @dataclass
@@ -71,9 +73,15 @@ class LoRATrainingConfig:
     )
 
     # Which parts of the model to apply LoRA to
-    apply_to: Literal[
-        "all", "paligemma_only", "expert_only", "paligemma_attn", "expert_attn"
-    ] = "all"
+    # Valid values: "all", "paligemma_only", "expert_only", "paligemma_attn", "expert_attn"
+    apply_to: str = "all"
+
+    def __post_init__(self):
+        if self.apply_to not in _VALID_APPLY_TO:
+            raise ValueError(
+                f"Invalid apply_to value: '{self.apply_to}'. "
+                f"Must be one of {sorted(_VALID_APPLY_TO)}"
+            )
 
     # Whether to train the vision encoder (SigLIP)
     train_vision_encoder: bool = True

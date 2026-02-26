@@ -23,7 +23,11 @@ from . import (
     bi_so100_follower,
     koch_follower,
     omx_follower,
-    piper_follower,
     so100_follower,
     so101_follower,
 )
+
+try:
+    from . import piper_follower  # noqa: F401
+except ImportError:
+    pass
