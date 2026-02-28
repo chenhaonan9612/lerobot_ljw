@@ -167,26 +167,40 @@ def obs_sender_thread_fn(
     cfg: RTCRPCClientConfig,
     stub: services_pb2_grpc.AsyncInferenceStub,
     timestep_counter: list,
+    must_go_event: threading.Event,
 ):
     """Continuously sends observations to server.
 
     Does NOT wait for actions — sends obs as fast as the network allows.
     Server's observation_queue(maxsize=1) auto-discards stale obs.
     This ensures the server always has a fresh obs ready when inference completes.
+
+    must_go is emitted as a one-shot signal: once sent while the queue is empty,
+    it is cleared and will be re-armed by the action receiver after new actions arrive.
     """
     try:
         logger.info("[OBS_SENDER] Thread starting")
 
+        threshold = cfg.action_queue_size_to_get_new_actions
+        if not cfg.rtc_enabled:
+            threshold = 0
+
         while not shutdown_event.is_set():
+            if action_buffer.qsize() > threshold:
+                time.sleep(0.1)
+                continue
+
             obs_raw = robot.get_observation()
             obs_raw["task"] = cfg.task
 
             timestep = timestep_counter[0]
+            queue_empty = action_buffer.empty()
+            must_go = must_go_event.is_set() and queue_empty
             timed_obs = TimedObservation(
                 timestamp=time.time(),
                 observation=obs_raw,
                 timestep=timestep,
-                must_go=action_buffer.empty(),
+                must_go=must_go,
             )
 
             obs_bytes = pickle.dumps(timed_obs)
@@ -195,6 +209,8 @@ def obs_sender_thread_fn(
                 log_prefix="[CLIENT] Obs", silent=True,
             )
             stub.SendObservations(obs_iter)
+            if must_go:
+                must_go_event.clear()
             logger.debug(f"[OBS_SENDER] Sent obs #{timestep}")
 
     except Exception as e:
@@ -210,6 +226,7 @@ def action_receiver_thread_fn(
     shutdown_event: threading.Event,
     cfg: RTCRPCClientConfig,
     stub: services_pb2_grpc.AsyncInferenceStub,
+    must_go_event: threading.Event,
 ):
     """Continuously polls GetActions. Updates buffer when actions arrive."""
     try:
@@ -229,6 +246,7 @@ def action_receiver_thread_fn(
                     action_buffer.replace(actions)
                 else:
                     action_buffer.append(actions)
+                must_go_event.set()
 
                 logger.info(
                     f"[ACTION_RECV] Got {len(actions)} actions | "
@@ -330,17 +348,19 @@ def main(cfg: RTCRPCClientConfig):
     action_buffer = SimpleActionBuffer()
     shutdown_event = threading.Event()
     timestep_counter = [0]
+    must_go_event = threading.Event()
+    must_go_event.set()
     robot_action_processor = make_default_robot_action_processor()
 
     # 4. Three threads (pipelined)
     t_obs = threading.Thread(
         target=obs_sender_thread_fn,
-        args=(robot, action_buffer, shutdown_event, cfg, stub, timestep_counter),
+        args=(robot, action_buffer, shutdown_event, cfg, stub, timestep_counter, must_go_event),
         daemon=True, name="ObsSender",
     )
     t_recv = threading.Thread(
         target=action_receiver_thread_fn,
-        args=(action_buffer, shutdown_event, cfg, stub),
+        args=(action_buffer, shutdown_event, cfg, stub, must_go_event),
         daemon=True, name="ActionRecv",
     )
     t_actor = threading.Thread(

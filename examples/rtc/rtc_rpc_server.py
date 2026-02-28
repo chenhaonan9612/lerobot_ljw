@@ -190,22 +190,28 @@ class RTCRPCServer(services_pb2_grpc.AsyncInferenceServicer):
         if one_way >= 0:
             self.rtc_inference_state.update_network_delay(one_way)
 
-        if self.observation_queue.full():
-            self.observation_queue.get_nowait()
-        if (timed_obs.must_go or self.last_processed_obs is None
-                or self._obs_ok(timed_obs)):
+        should_enqueue = (
+            timed_obs.must_go
+            or self.last_processed_obs is None
+            or self._obs_ok(timed_obs)
+        )
+        if should_enqueue:
+            if self.observation_queue.full():
+                self.observation_queue.get_nowait()
             self.observation_queue.put(timed_obs)
         return services_pb2.Empty()
 
     def GetActions(self, request, context):  # noqa: N802
         try:
             obs = self.observation_queue.get(timeout=self.config.obs_queue_timeout)
+            call_start = time.perf_counter()
             with self._predicted_timesteps_lock:
                 self._predicted_timesteps.add(obs.get_timestep())
 
             result = self._predict_action_chunk(obs)
             data = pickle.dumps(result)  # nosec
-            time.sleep(max(0, self.config.inference_latency - 0.0))
+            elapsed = time.perf_counter() - call_start
+            time.sleep(max(0, self.config.inference_latency - elapsed))
             return services_pb2.Actions(data=data)
         except Empty:
             return services_pb2.Actions(data=b"")
