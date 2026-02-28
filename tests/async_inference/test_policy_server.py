@@ -194,11 +194,15 @@ def test_predict_action_chunk(monkeypatch, policy_server):
     # Import only when needed
     from lerobot.async_inference.policy_server import PolicyServer
 
+    class _IdentityPostprocessor:
+        def _forward(self, transition):
+            return transition
+
     # Force server to act-style policy; patch method to return deterministic tensor
     policy_server.policy_type = "act"
     # NOTE(Steven): Smelly tests as the Server is a state machine being partially mocked. Adding these processors as a quick fix.
     policy_server.preprocessor = lambda obs: obs
-    policy_server.postprocessor = lambda tensor: tensor
+    policy_server.postprocessor = _IdentityPostprocessor()
     action_dim = 6
     batch_size = 1
     actions_per_chunk = policy_server.actions_per_chunk
@@ -217,3 +221,45 @@ def test_predict_action_chunk(monkeypatch, policy_server):
     for i, ta in enumerate(timed_actions):
         expected_ts = obs.get_timestamp() + i * policy_server.config.environment_dt
         assert abs(ta.get_timestamp() - expected_ts) < 1e-6
+
+
+def test_predict_action_chunk_passes_rtc_kwargs(monkeypatch, policy_server):
+    """When RTC is enabled, server forwards inference_delay and prev_chunk_left_over."""
+    from lerobot.async_inference.policy_server import PolicyServer
+
+    class _RTCConfig:
+        enabled = True
+
+    class _IdentityPostprocessor:
+        def _forward(self, transition):
+            return transition
+
+    # Make policy look RTC-enabled
+    policy_server.policy_type = "pi0"
+    policy_server.policy.config.rtc_config = _RTCConfig()
+    policy_server.preprocessor = lambda obs: obs
+    policy_server.postprocessor = _IdentityPostprocessor()
+    policy_server.actions_per_chunk = 4
+
+    captured_kwargs: list[dict] = []
+
+    def _fake_get_action_chunk(_self, _obs, **kwargs):
+        captured_kwargs.append(kwargs)
+        return torch.arange(24, dtype=torch.float32).view(1, 4, 6)
+
+    monkeypatch.setattr(PolicyServer, "_get_action_chunk", _fake_get_action_chunk, raising=True)
+
+    # First chunk: no leftovers yet
+    policy_server._predict_action_chunk(_make_obs(torch.zeros(6), timestep=10))
+    # Second chunk at a later timestep: should have leftovers and delay
+    policy_server._predict_action_chunk(_make_obs(torch.zeros(6), timestep=12))
+
+    assert len(captured_kwargs) == 2
+    assert "inference_delay" in captured_kwargs[0]
+    assert "prev_chunk_left_over" in captured_kwargs[0]
+    assert captured_kwargs[0]["prev_chunk_left_over"] is None
+
+    assert "inference_delay" in captured_kwargs[1]
+    assert "prev_chunk_left_over" in captured_kwargs[1]
+    assert captured_kwargs[1]["prev_chunk_left_over"] is not None
+    assert captured_kwargs[1]["prev_chunk_left_over"].shape[-1] == 6

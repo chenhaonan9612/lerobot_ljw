@@ -41,7 +41,7 @@ python tools/dataset/compute_norm_stats.py \
 
 # policy server
 
-CUDA_VISIBLE_DEVICES=7 python -m lerobot.async_inference.policy_server \
+CUDA_VISIBLE_DEVICES=0 python -m lerobot.async_inference.policy_server \
  --host=0.0.0.0 \
  --port=8013 \
  --fps=30

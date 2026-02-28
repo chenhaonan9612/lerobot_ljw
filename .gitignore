@@ -194,3 +194,5 @@ data_miracle/
 install/
 log/
 sale_screen_test/
+
+eval_logs*/

@@ -19,25 +19,25 @@ accelerate launch \
  --dataset.repo_id=tianqirobotic/Pick_Water_V1_Labled_filtered_static \
  --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_V1_Labled_filtered_static \
  --policy.type=pi05 \
- --output_dir=./outputs/pi05_piper_filtered_static_no_interpolation_lora \
- --job_name=pi05_piper_pick_water_filtered_static_no_interpolation_lora \
+ --output_dir=./outputs/pi05_piper_filtered_static_no_interpolation_lora_vision \
+ --job_name=pi05_piper_pick_water_filtered_static_no_interpolation_lora_vision \
  --resume=false \
  --policy.repo_id=lerobot/pi05_base \
  --policy.train_expert_only=false \
- --policy.freeze_vision_encoder=true \
+ --policy.freeze_vision_encoder=false \
  --policy.pretrained_path=lerobot/pi05_base \
  --policy.compile_model=false \
  --policy.lora_config.enabled=true \
  --policy.lora_config.attn_rank=16 \
  --policy.lora_config.ffn_rank=16 \
- --policy.lora_config.train_vision_encoder=false \
+ --policy.lora_config.train_vision_encoder=true \
  --policy.gradient_checkpointing=true \
  --wandb.enable=true \
  --wandb.project=lerobot \
- --steps=24000 \
+ --steps=30000 \
  --policy.device=cuda \
- --batch_size=8 \
- --gradient_accumulation_steps=4 \
+ --batch_size=1 \
+ --gradient_accumulation_steps=8 \
  --save_freq=4000 \
  --use_pretrained_processor=false
 
@@ -56,7 +56,7 @@ accelerate launch \
  --resume=false \
  --policy.repo_id=lerobot/pi05_base \
  --policy.train_expert_only=false \
- --policy.freeze_vision_encoder=true \
+ --policy.freeze_vision_encoder=false \
  --policy.pretrained_path=lerobot/pi05_base \
  --policy.compile_model=false \
  --policy.gradient_checkpointing=true \
@@ -158,13 +158,15 @@ accelerate launch \
   --policy.pretrained_path=lerobot/pi05_base \
   --policy.repo_id=${HF_USER}/pi05_libero_all_tasks \
   --policy.n_action_steps=10 \
-	--policy.chunk_size=10 \
-  --output_dir=./outputs/pi05_libero_all_tasks \
-  --job_name=pi05_libero_all_tasks \
+  --policy.chunk_size=10 \
+  --output_dir=./outputs/pi05_libero_all_tasks_lr \
+  --job_name=pi05_libero_all_tasks_lr \
   --env.type=libero \
   --env.task=libero_spatial,libero_object,libero_goal,libero_10,libero_90 \
   --resume=false \
   --eval_freq=0 \
+  --log_freq=1000 \
+  --policy.dtype=bfloat16 \
   --policy.train_expert_only=false \
   --policy.freeze_vision_encoder=false \
   --policy.compile_model=false \
@@ -173,11 +175,16 @@ accelerate launch \
   --policy.lora_config.attn_rank=16 \
   --policy.lora_config.ffn_rank=16 \
   --policy.lora_config.train_vision_encoder=true \
+  --policy.optimizer_lr=1e-4 \
+  --policy.scheduler_warmup_steps=1000 \
+  --policy.scheduler_decay_steps=30000 \
+  --policy.scheduler_decay_lr=1e-5 \
+  --policy.optimizer_grad_clip_norm=1.0 \
   --wandb.enable=true \
   --wandb.project=lerobot \
-  --steps=28000 \
-  --batch_size=1 \
-  --gradient_accumulation_steps=8 \
+  --wandb.disable_artifact=true \
+  --steps=30000 \
+  --batch_size=16 \
   --save_freq=4000 \
   --use_pretrained_processor=false 2>&1 | tee train_libero.log
 ```
@@ -231,12 +238,41 @@ accelerate launch \
 ```bash
 export MUJOCO_GL=egl
 
-lerobot-eval \
-  --policy.path=./outputs/pi05_libero_all_tasks/checkpoints/last/pretrained_model \
+CUDA_VISIBLE_DEVICES=0 lerobot-eval \
+  --policy.path=./outputs/pi05_libero_all_tasks/checkpoints/020000/pretrained_model \
   --env.type=libero \
-  --env.task=libero_spatial,libero_object,libero_goal,libero_10 \
+  --env.task=libero_spatial \
   --eval.batch_size=1 \
   --eval.n_episodes=10 \
   --policy.n_action_steps=10 \
-  --output_dir=./eval_logs/
+  --output_dir=./eval_logs_020000/
+
+CUDA_VISIBLE_DEVICES=1 lerobot-eval \
+  --policy.path=./outputs/pi05_libero_all_tasks/checkpoints/020000/pretrained_model \
+  --env.type=libero \
+  --env.task=libero_object \
+  --eval.batch_size=1 \
+  --eval.n_episodes=10 \
+  --policy.n_action_steps=10 \
+  --output_dir=./eval_logs_020000/
+
+CUDA_VISIBLE_DEVICES=2 lerobot-eval \
+  --policy.path=./outputs/pi05_libero_all_tasks/checkpoints/020000/pretrained_model \
+  --env.type=libero \
+  --env.task=libero_goal \
+  --eval.batch_size=1 \
+  --eval.n_episodes=10 \
+  --policy.n_action_steps=10 \
+  --output_dir=./eval_logs_020000/
+
+CUDA_VISIBLE_DEVICES=4 lerobot-eval \
+  --policy.path=./outputs/pi05_libero_all_tasks/checkpoints/020000/pretrained_model \
+  --env.type=libero \
+  --env.task=libero_10 \
+  --eval.batch_size=1 \
+  --eval.n_episodes=10 \
+  --policy.n_action_steps=10 \
+  --output_dir=./eval_logs_020000/
 ```
+
+,libero_object,libero_goal,libero_10
