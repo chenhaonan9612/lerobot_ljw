@@ -66,6 +66,7 @@ from lerobot.transport import (
     services_pb2_grpc,  # type: ignore
 )
 from lerobot.transport.utils import grpc_channel_options, send_bytes_in_chunks
+from lerobot.utils.visualization_utils import init_rerun, log_rerun_data
 
 from .configs import RobotClientConfig
 from .constants import SUPPORTED_ROBOTS
@@ -142,13 +143,17 @@ class RobotClient:
         # Use environment variable if server_address is not provided in config
         self.server_address = config.server_address
 
-        self.policy_config = RemotePolicyConfig(
-            config.policy_type,
-            config.pretrained_name_or_path,
-            lerobot_features,
-            config.actions_per_chunk,
-            config.policy_device,
-        )
+        if not config.skip_policy_setup:
+            self.policy_config = RemotePolicyConfig(
+                config.policy_type,
+                config.pretrained_name_or_path,
+                lerobot_features,
+                config.actions_per_chunk,
+                config.policy_device,
+            )
+        else:
+            self.policy_config = None
+
         self.channel = grpc.insecure_channel(
             self.server_address, grpc_channel_options(initial_backoff=f"{config.environment_dt:.4f}s")
         )
@@ -190,6 +195,10 @@ class RobotClient:
         self.teleop = None
         self.teleop_action_processor = None
 
+        # Rerun visualization
+        if config.rerun:
+            init_rerun(session_name="async_inference_robot_client")
+
     @property
     def running(self):
         return not self.shutdown_event.is_set()
@@ -203,18 +212,21 @@ class RobotClient:
             end_time = time.perf_counter()
             self.logger.debug(f"Connected to policy server in {end_time - start_time:.4f}s")
 
-            # send policy instructions
-            policy_config_bytes = pickle.dumps(self.policy_config)
-            policy_setup = services_pb2.PolicySetup(data=policy_config_bytes)
+            if self.policy_config is not None:
+                # send policy instructions
+                policy_config_bytes = pickle.dumps(self.policy_config)
+                policy_setup = services_pb2.PolicySetup(data=policy_config_bytes)
 
-            self.logger.info("Sending policy instructions to policy server")
-            self.logger.debug(
-                f"Policy type: {self.policy_config.policy_type} | "
-                f"Pretrained name or path: {self.policy_config.pretrained_name_or_path} | "
-                f"Device: {self.policy_config.device}"
-            )
+                self.logger.info("Sending policy instructions to policy server")
+                self.logger.debug(
+                    f"Policy type: {self.policy_config.policy_type} | "
+                    f"Pretrained name or path: {self.policy_config.pretrained_name_or_path} | "
+                    f"Device: {self.policy_config.device}"
+                )
 
-            self.stub.SendPolicyInstructions(policy_setup)
+                self.stub.SendPolicyInstructions(policy_setup)
+            else:
+                self.logger.info("Skipping policy setup (skip_policy_setup=True)")
 
             self.shutdown_event.clear()
 
@@ -331,17 +343,80 @@ class RobotClient:
             # Get delta action from gamepad
             teleop_action = self.teleop.get_action()
 
+            # Update movement speed from gamepad info
+            if hasattr(self.teleop, 'get_info'):
+                info = self.teleop.get_info()
+                if hasattr(self.robot, 'process_info_before_action'):
+                    self.robot.process_info_before_action(info)
+
             # Get current observation for processor context
             raw_obs = self.robot.get_observation()
 
             # Process action through pipeline if available
             if self.teleop_action_processor is not None:
                 teleop_action = self.teleop_action_processor((teleop_action, raw_obs))
-
-            # Send action to robot
-            self.robot.send_action(teleop_action)
+                self.robot.send_action(teleop_action)
+            else:
+                # Check if this is pose mode (has x_delta, y_delta, etc.)
+                pose_keys = {"x_delta", "y_delta", "z_delta", "roll_delta", "pitch_delta", "yaw_delta"}
+                if pose_keys.issubset(teleop_action.keys()):
+                    self._teleop_pose_step(teleop_action)
+                else:
+                    # Joint mode: convert delta to absolute positions
+                    # Gamepad returns "joint_1_delta", robot expects "joint_1.pos"
+                    absolute_action = {}
+                    for key, delta in teleop_action.items():
+                        if key.endswith("_delta"):
+                            base_key = key[:-6]  # strip "_delta"
+                            obs_key = f"{base_key}.pos"
+                            if obs_key in raw_obs:
+                                absolute_action[obs_key] = raw_obs[obs_key] + delta
+                            else:
+                                self.logger.debug(f"Teleop: no obs key '{obs_key}' for delta key '{key}', skipping")
+                        else:
+                            absolute_action[key] = delta
+                    self.robot.send_action(absolute_action)
         except Exception as e:
-            self.logger.error(f"Teleop step error: {e}")
+            self.logger.error(f"Teleop step error: {e}", exc_info=True)
+
+    def _teleop_pose_step(self, teleop_action: dict):
+        """Handle pose mode teleop: read current EE pose, add deltas, send via pose_write."""
+        import numpy as np
+
+        bus = self.robot.bus
+
+        # Read current end-effector pose from Piper SDK (units: 0.001mm, 0.001deg)
+        end_pose = bus.piper.GetArmEndPoseMsgs().end_pose
+        current_xyz = np.array([
+            end_pose.X_axis / 1_000_000,   # 0.001mm → m
+            end_pose.Y_axis / 1_000_000,
+            end_pose.Z_axis / 1_000_000,
+        ])
+        current_rpy = np.array([
+            end_pose.RX_axis / 1000,  # 0.001deg → deg
+            end_pose.RY_axis / 1000,
+            end_pose.RZ_axis / 1000,
+        ])
+
+        # Add gamepad deltas (meters for xyz, degrees for rpy)
+        current_xyz[0] += teleop_action.get("x_delta", 0)
+        current_xyz[1] += teleop_action.get("y_delta", 0)
+        current_xyz[2] += teleop_action.get("z_delta", 0)
+        current_rpy[0] += teleop_action.get("roll_delta", 0)
+        current_rpy[1] += teleop_action.get("pitch_delta", 0)
+        current_rpy[2] += teleop_action.get("yaw_delta", 0)
+
+        xyz_rpy = np.concatenate([current_xyz, current_rpy])
+
+        # Handle gripper: read current state, add delta, clamp to [0, 1]
+        gripper_delta = teleop_action.get("gripper_delta", 0)
+        gripper_msg = bus.piper.GetArmGripperMsgs().gripper_state
+        from lerobot.motors.piper.tables import GRIPPER_SDK_TO_M
+        current_gripper = gripper_msg.grippers_angle * GRIPPER_SDK_TO_M / bus.gripper_max_width
+        new_gripper = max(0.0, min(1.0, current_gripper + gripper_delta))
+
+        # Send pose command
+        bus.pose_write(xyz_rpy, new_gripper, self.robot.movement_speed)
 
     def send_observation(
         self,
@@ -663,6 +738,13 @@ class RobotClient:
                 if self._ready_to_send_observation():
                     _captured_observation = self.control_loop_observation(task, verbose)
 
+                """Control loop: (3) Log to Rerun if enabled"""
+                if self.config.rerun and _captured_observation is not None:
+                    log_rerun_data(
+                        observation=_captured_observation,
+                        action=_performed_action,
+                    )
+
             self.logger.debug(f"Control loop (ms): {(time.perf_counter() - control_loop_start) * 1000:.2f}")
             # Dynamically adjust sleep time to maintain the desired control frequency
             time.sleep(max(0, self.config.environment_dt - (time.perf_counter() - control_loop_start)))
@@ -754,5 +836,5 @@ def async_client(cfg: RobotClientConfig):
 
 
 if __name__ == "__main__":
-    # async_client()  # run the client
-    async_client_with_dynamic_instruction()
+    async_client()  # run the client
+    # async_client_with_dynamic_instruction()
