@@ -111,16 +111,16 @@ class RobotClientConfig:
     including network connection, policy settings, and control behavior.
     """
 
-    # Policy configuration
-    policy_type: str = field(metadata={"help": "Type of policy to use"})
-    pretrained_name_or_path: str = field(metadata={"help": "Pretrained model name or path"})
-
     # Robot configuration (for CLI usage - robot instance will be created from this)
     robot: RobotConfig = field(metadata={"help": "Robot configuration"})
 
+    # Policy configuration
+    policy_type: str = field(default="", metadata={"help": "Type of policy to use"})
+    pretrained_name_or_path: str = field(default="", metadata={"help": "Pretrained model name or path"})
+
     # Policies typically output K actions at max, but we can use less to avoid wasting bandwidth (as actions
     # would be aggregated on the client side anyway, depending on the value of `chunk_size_threshold`)
-    actions_per_chunk: int = field(metadata={"help": "Number of actions per chunk"})
+    actions_per_chunk: int = field(default=50, metadata={"help": "Number of actions per chunk"})
 
     # Task instruction for the robot to execute (e.g., 'fold my tshirt')
     task: str = field(default="", metadata={"help": "Task instruction for the robot to execute"})
@@ -139,6 +139,13 @@ class RobotClientConfig:
     aggregate_fn_name: str = field(
         default="weighted_average",
         metadata={"help": f"Name of aggregate function to use. Options: {list(AGGREGATE_FUNCTIONS.keys())}"},
+    )
+
+    # Skip policy setup: connect to server but don't send policy instructions
+    # Useful when the policy is already loaded on the server and you just want to reconnect
+    skip_policy_setup: bool = field(
+        default=False,
+        metadata={"help": "Skip sending policy instructions to server. Use when policy is already loaded."},
     )
 
     # Deadband threshold: actions with change below this value are suppressed to reduce jitter
@@ -163,6 +170,11 @@ class RobotClientConfig:
         default=False, metadata={"help": "Visualize the action queue size"}
     )
 
+    # Rerun real-time visualization
+    rerun: bool = field(
+        default=False, metadata={"help": "Enable real-time Rerun visualization of observations and actions"}
+    )
+
     @property
     def environment_dt(self) -> float:
         """Environment time step, in seconds"""
@@ -173,11 +185,12 @@ class RobotClientConfig:
         if not self.server_address:
             raise ValueError("server_address cannot be empty")
 
-        if not self.policy_type:
-            raise ValueError("policy_type cannot be empty")
+        if not self.skip_policy_setup:
+            if not self.policy_type:
+                raise ValueError("policy_type cannot be empty (set skip_policy_setup=True to skip)")
 
-        if not self.pretrained_name_or_path:
-            raise ValueError("pretrained_name_or_path cannot be empty")
+            if not self.pretrained_name_or_path:
+                raise ValueError("pretrained_name_or_path cannot be empty (set skip_policy_setup=True to skip)")
 
         if not self.policy_device:
             raise ValueError("policy_device cannot be empty")
