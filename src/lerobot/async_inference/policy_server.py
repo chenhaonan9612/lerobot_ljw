@@ -165,6 +165,13 @@ class PolicyServer(services_pb2_grpc.AsyncInferenceServicer):
 
         start = time.perf_counter()
         self.policy = policy_class.from_pretrained(policy_specs.pretrained_name_or_path)
+        # For pi0/pi05, cast to bfloat16 using the model's own precision-aware method,
+        # which keeps norm layers in float32 to avoid instability.
+        if self.policy_type in ("pi0", "pi05") and hasattr(self.policy, "model"):
+            pi_dtype = getattr(self.policy.config, "dtype", "float32")
+            if pi_dtype == "bfloat16":
+                self.logger.info("Casting pi0/pi05 model to bfloat16 via to_bfloat16_for_selected_params")
+                self.policy.model.paligemma_with_expert.to_bfloat16_for_selected_params(precision="bfloat16")
         self.policy.to(self.device)
 
         # Load preprocessor and postprocessor, overriding device to match requested device
@@ -247,7 +254,7 @@ class PolicyServer(services_pb2_grpc.AsyncInferenceServicer):
             getactions_starts = time.perf_counter()
             obs = self.observation_queue.get(timeout=self.config.obs_queue_timeout)
             self.logger.info(
-                f"Running inference for observation #{obs.get_timestep()} (must_go: {obs.must_go})"
+                f"Running inference foPolicyServerr observation #{obs.get_timestep()} (must_go: {obs.must_go})"
             )
 
             with self._predicted_timesteps_lock:

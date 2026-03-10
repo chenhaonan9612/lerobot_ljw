@@ -101,82 +101,6 @@ class Pi05PrepareStateTokenizerProcessorStep(ProcessorStep):
         return features
 
 
-def make_pi05_pre_post_processors(
-    config: PI05Config,
-    dataset_stats: dict[str, dict[str, torch.Tensor]] | None = None,
-) -> tuple[
-    PolicyProcessorPipeline[dict[str, Any], dict[str, Any]],
-    PolicyProcessorPipeline[PolicyAction, PolicyAction],
-]:
-    """
-    Constructs pre-processor and post-processor pipelines for the PI05 policy.
-
-    The pre-processing pipeline prepares input data for the model by:
-    1. Renaming features to match pretrained configurations.
-    2. Selecting specific dimensions from input tensors.
-    3. Converting tensor output to delta action dictionary format.
-    4. Normalizing input and output features based on dataset statistics.
-    5. Adding a batch dimension.
-    6. Appending a newline character to the task description for tokenizer compatibility.
-    7. Tokenizing the text prompt using the PaliGemma tokenizer.
-    8. Moving all data to the specified device.
-
-    The post-processing pipeline handles the model's output by:
-    1. Moving data to the CPU.
-    2. Unnormalizing the output features to their original scale.
-    3. Converting delta actions to robot action format for execution.
-
-    Args:
-        config: The configuration object for the PI05 policy.
-        dataset_stats: A dictionary of statistics for normalization.
-        preprocessor_kwargs: Additional arguments for the pre-processor pipeline.
-        postprocessor_kwargs: Additional arguments for the post-processor pipeline.
-
-    Returns:
-        A tuple containing the configured pre-processor and post-processor pipeli
-    """
-    # Add remaining processors
-    input_steps: list[ProcessorStep] = [
-        RenameObservationsProcessorStep(rename_map={}),  # To mimic the same processor as pretrained one
-        AddBatchDimensionProcessorStep(),
-        # NOTE: NormalizerProcessorStep MUST come before Pi05PrepareStateTokenizerProcessorStep
-        # because the tokenizer step expects normalized state in [-1, 1] range for discretization
-        NormalizerProcessorStep(
-            features={**config.input_features, **config.output_features},
-            norm_map=config.normalization_mapping,
-            stats=dataset_stats,
-        ),
-        Pi05PrepareStateTokenizerProcessorStep(max_state_dim=config.max_state_dim),
-        TokenizerProcessorStep(
-            tokenizer_name="google/paligemma-3b-pt-224",
-            max_length=config.tokenizer_max_length,
-            padding_side="right",
-            padding="max_length",
-        ),
-        DeviceProcessorStep(device=config.device),
-    ]
-
-    output_steps: list[ProcessorStep] = [
-        UnnormalizerProcessorStep(
-            features=config.output_features, norm_map=config.normalization_mapping, stats=dataset_stats
-        ),
-        DeviceProcessorStep(device="cpu"),
-    ]
-
-    return (
-        PolicyProcessorPipeline[dict[str, Any], dict[str, Any]](
-            steps=input_steps,
-            name=POLICY_PREPROCESSOR_DEFAULT_NAME,
-        ),
-        PolicyProcessorPipeline[PolicyAction, PolicyAction](
-            steps=output_steps,
-            name=POLICY_POSTPROCESSOR_DEFAULT_NAME,
-            to_transition=policy_action_to_transition,
-            to_output=transition_to_policy_action,
-        ),
-    )
-
-#Piper机械臂的摇操数据，训练之前的processor
 # def make_pi05_pre_post_processors(
 #     config: PI05Config,
 #     dataset_stats: dict[str, dict[str, torch.Tensor]] | None = None,
@@ -214,13 +138,6 @@ def make_pi05_pre_post_processors(
 #     # Add remaining processors
 #     input_steps: list[ProcessorStep] = [
 #         RenameObservationsProcessorStep(rename_map={}),  # To mimic the same processor as pretrained one
-#         DimensionSelectorProcessorStep(
-#             targets={
-#                 "action": {"start_dim": 7, "end_dim": None},
-#                 "observation.state": {"start_dim": 0, "end_dim": 7},
-#             }
-#         ),  # Select dimensions from input
-#         AbsoluteToRelativeActionProcessorStep(delta_indices=range(6)),  # Convert tensor to delta action dict
 #         AddBatchDimensionProcessorStep(),
 #         # NOTE: NormalizerProcessorStep MUST come before Pi05PrepareStateTokenizerProcessorStep
 #         # because the tokenizer step expects normalized state in [-1, 1] range for discretization
@@ -243,15 +160,6 @@ def make_pi05_pre_post_processors(
 #         UnnormalizerProcessorStep(
 #             features=config.output_features, norm_map=config.normalization_mapping, stats=dataset_stats
 #         ),
-#         RelativeToAbsoluteActionProcessorStep(delta_indices=range(6)),  # Convert delta to robot action
-#          # 新增: 将 7 维扩展回 14 维
-#     #     DimensionExpanderProcessorStep(
-#     #       original_dim=14,
-#     #       start_dim=7,
-#     #       end_dim=None,
-#     #       fill_value=-1.0,
-#     #       targets=["action"],
-#     #   ),
 #         DeviceProcessorStep(device="cpu"),
 #     ]
 
@@ -267,3 +175,95 @@ def make_pi05_pre_post_processors(
 #             to_output=transition_to_policy_action,
 #         ),
 #     )
+
+#Piper机械臂的摇操数据，训练之前的processor
+def make_pi05_pre_post_processors(
+    config: PI05Config,
+    dataset_stats: dict[str, dict[str, torch.Tensor]] | None = None,
+) -> tuple[
+    PolicyProcessorPipeline[dict[str, Any], dict[str, Any]],
+    PolicyProcessorPipeline[PolicyAction, PolicyAction],
+]:
+    """
+    Constructs pre-processor and post-processor pipelines for the PI05 policy.
+
+    The pre-processing pipeline prepares input data for the model by:
+    1. Renaming features to match pretrained configurations.
+    2. Selecting specific dimensions from input tensors.
+    3. Converting tensor output to delta action dictionary format.
+    4. Normalizing input and output features based on dataset statistics.
+    5. Adding a batch dimension.
+    6. Appending a newline character to the task description for tokenizer compatibility.
+    7. Tokenizing the text prompt using the PaliGemma tokenizer.
+    8. Moving all data to the specified device.
+
+    The post-processing pipeline handles the model's output by:
+    1. Moving data to the CPU.
+    2. Unnormalizing the output features to their original scale.
+    3. Converting delta actions to robot action format for execution.
+
+    Args:
+        config: The configuration object for the PI05 policy.
+        dataset_stats: A dictionary of statistics for normalization.
+        preprocessor_kwargs: Additional arguments for the pre-processor pipeline.
+        postprocessor_kwargs: Additional arguments for the post-processor pipeline.
+
+    Returns:
+        A tuple containing the configured pre-processor and post-processor pipeli
+    """
+    # Add remaining processors
+    input_steps: list[ProcessorStep] = [
+        RenameObservationsProcessorStep(rename_map={}),  # To mimic the same processor as pretrained one
+        DimensionSelectorProcessorStep(
+            targets={
+                "action": {"start_dim": 7, "end_dim": None},
+                "observation.state": {"start_dim": 0, "end_dim": 7},
+            }
+        ),  # Select dimensions from input
+        AbsoluteToRelativeActionProcessorStep(delta_indices=range(6)),  # Convert tensor to delta action dict
+        AddBatchDimensionProcessorStep(),
+        # NOTE: NormalizerProcessorStep MUST come before Pi05PrepareStateTokenizerProcessorStep
+        # because the tokenizer step expects normalized state in [-1, 1] range for discretization
+        NormalizerProcessorStep(
+            features={**config.input_features, **config.output_features},
+            norm_map=config.normalization_mapping,
+            stats=dataset_stats,
+        ),
+        Pi05PrepareStateTokenizerProcessorStep(max_state_dim=config.max_state_dim),
+        TokenizerProcessorStep(
+            tokenizer_name="google/paligemma-3b-pt-224",
+            max_length=config.tokenizer_max_length,
+            padding_side="right",
+            padding="max_length",
+        ),
+        DeviceProcessorStep(device=config.device),
+    ]
+
+    output_steps: list[ProcessorStep] = [
+        UnnormalizerProcessorStep(
+            features=config.output_features, norm_map=config.normalization_mapping, stats=dataset_stats
+        ),
+        RelativeToAbsoluteActionProcessorStep(delta_indices=range(6)),  # Convert delta to robot action
+         # 新增: 将 7 维扩展回 14 维
+    #     DimensionExpanderProcessorStep(
+    #       original_dim=14,
+    #       start_dim=7,
+    #       end_dim=None,
+    #       fill_value=-1.0,
+    #       targets=["action"],
+    #   ),
+        DeviceProcessorStep(device="cpu"),
+    ]
+
+    return (
+        PolicyProcessorPipeline[dict[str, Any], dict[str, Any]](
+            steps=input_steps,
+            name=POLICY_PREPROCESSOR_DEFAULT_NAME,
+        ),
+        PolicyProcessorPipeline[PolicyAction, PolicyAction](
+            steps=output_steps,
+            name=POLICY_POSTPROCESSOR_DEFAULT_NAME,
+            to_transition=policy_action_to_transition,
+            to_output=transition_to_policy_action,
+        ),
+    )
