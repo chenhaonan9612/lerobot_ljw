@@ -175,10 +175,10 @@ class PiperFollower(Robot):
         logger.debug(f"{self} read state: {dt_ms:.1f}ms")
 
         # Capture images from cameras
-        # 使用统一的 get_latest_frame 接口，自动管理后台线程
+        # 使用 read_latest 接口获取最新缓存帧
         for cam_key, cam in self.cameras.items():
             start = time.perf_counter()
-            obs_dict[cam_key] = cam.get_latest_frame(timeout_ms=100)
+            obs_dict[cam_key] = cam.read_latest()
             dt_ms = (time.perf_counter() - start) * 1e3
             logger.debug(f"{self} read {cam_key}: {dt_ms:.1f}ms")
 
