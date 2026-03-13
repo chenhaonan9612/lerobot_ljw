@@ -30,7 +30,7 @@ from lerobot.utils.constants import ACTION
 from lerobot.utils.robot_utils import precise_sleep
 from lerobot.utils.utils import log_say
 
-HF_REPO_ID = "tianqirobotics/Pick_Orange_Juice_Dataset_EEF"
+HF_REPO_ID = "tianqirobotics/temp"
 DATA_DIR = "/home/ljw/projects/lerobotpiper/asset/data/"
 
 def main(EPISODE_IDX,USE_EEF):

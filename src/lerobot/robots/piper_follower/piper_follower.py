@@ -168,7 +168,7 @@ class PiperFollower(Robot):
 
         # Read arm position
         start = time.perf_counter()
-        obs_dict = self.bus.read()
+        obs_dict = self.bus.read_all()
         obs_dict = {f"{motor}.pos": val for motor, val in obs_dict.items()}
         
         dt_ms = (time.perf_counter() - start) * 1e3

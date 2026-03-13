@@ -59,7 +59,7 @@ FPS = 30
 EPISODE_TIME_SEC = 3600
 RESET_TIME_SEC = 0.1
 TASK_DESCRIPTION = "pick a bottle of orange juice"
-HF_REPO_ID = "tianqirobotics/Pick_Water"
+HF_REPO_ID = "tianqirobotics/temp"
 DATA_DIR = "/home/ljw/projects/lerobotpiper/asset/data/"
 # 控制模式: "joint" 或 "pose"
 CONTROL_MODE = "pose"  # 可以改为 "pose" 以使用位姿控制
@@ -215,21 +215,21 @@ def main():
     listener = None
 
     try:
-        dataset = LeRobotDataset(
-                repo_id=HF_REPO_ID,
-                root=DATA_DIR+HF_REPO_ID,
-                batch_encoding_size=1,
-            )
+        # dataset = LeRobotDataset(
+        #         repo_id=HF_REPO_ID,
+        #         root=DATA_DIR+HF_REPO_ID,
+        #         batch_encoding_size=1,
+        #     )
         
-        # dataset = LeRobotDataset.create(
-        #     repo_id=HF_REPO_ID,
-        #     fps=FPS,
-        #     root=DATA_DIR+HF_REPO_ID,
-        #     features=combine_feature_dicts(*feature_dicts),
-        #     robot_type=robot.name,
-        #     use_videos=True,
-        #     image_writer_threads=4,
-        # )
+        dataset = LeRobotDataset.create(
+            repo_id=HF_REPO_ID,
+            fps=FPS,
+            root=DATA_DIR+HF_REPO_ID,
+            features=combine_feature_dicts(*feature_dicts),
+            robot_type=robot.name,
+            use_videos=True,
+            image_writer_threads=4,
+        )
 
         # Connect the robot and teleoperator
         robot.connect()
@@ -237,7 +237,7 @@ def main():
 
         # Initialize the keyboard listener and rerun visualization 
         listener, events = init_keyboard_listener()
-        # init_rerun(session_name="gamepad_piper_record")
+        init_rerun(session_name="gamepad_piper_record")
 
         if not robot.is_connected or not gamepad.is_connected:
             raise ValueError("Robot or teleop is not connected!")

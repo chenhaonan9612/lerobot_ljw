@@ -174,15 +174,6 @@ class RealSenseCamera(Camera):
 
         self._start_pipeline()
 
-        if warmup:
-            try:
-                self._warmup_camera()
-            except RuntimeError as e:
-                # Warmup failed, try hardware reset and reconnect
-                logger.warning(f"{self} warmup failed, attempting hardware reset: {e}")
-                self._reset_and_reconnect()
-                self._warmup_camera()
-
         logger.info(f"{self} connected.")
 
     def _start_pipeline(self) -> None:

@@ -21,7 +21,8 @@ from typing import Any, Dict
 import numpy as np
 from piper_sdk import C_PiperInterface_V2
 
-from lerobot.motors import Motor, MotorsBus
+from lerobot.motors import Motor
+from lerobot.motors.motors_bus import MotorsBusBase
 
 from .tables import (
     DEFAULT_MOVE_SPEED,
@@ -39,7 +40,7 @@ from .tables import (
 logger = logging.getLogger(__name__)
 
 
-class PiperMotorsBus(MotorsBus):
+class PiperMotorsBus(MotorsBusBase):
     """
     Motor bus implementation for Agilex Piper robotic arm.
     
@@ -98,7 +99,7 @@ class PiperMotorsBus(MotorsBus):
         """Check if the motor bus is connected."""
         return self._is_connected
 
-    def connect(self) -> None:
+    def connect(self, handshake: bool = True) -> None:
         """Connect and enable the Piper arm."""
         if self._is_connected:
             logger.warning("Piper motor bus is already connected")
@@ -356,10 +357,24 @@ class PiperMotorsBus(MotorsBus):
         self.piper.ModeCtrl(0x01, 0x01, move_speed, 0x00)
         self.joint_write(self.init_joint_position, 0, move_speed)
     
-    def read(self) -> Dict:
+    def read(self, data_name: str, motor: str) -> Any:
         """
-        读取机械臂当前状态
-        
+        读取单个电机的数据。
+
+        Args:
+            data_name: 数据名称 (e.g., "Present_Position")
+            motor: 电机名称
+
+        Returns:
+            电机当前值
+        """
+        result = self.sync_read(data_name, [motor])
+        return result[motor]
+
+    def read_all(self) -> Dict:
+        """
+        读取机械臂当前状态（全部关节+夹爪）。
+
         Returns:
             Dict: 包含所有关节和夹爪位置的字典
                 - 关节位置单位：弧度
@@ -387,8 +402,19 @@ class PiperMotorsBus(MotorsBus):
         for i, name in enumerate(motor_names):
             if i < len(joint_positions):
                 result[name] = joint_positions[i]
-            
-        return result 
+
+        return result
+
+    def write(self, data_name: str, motor: str, value: Any) -> None:
+        """
+        写入单个电机的数据。
+
+        Args:
+            data_name: 数据名称 (e.g., "Goal_Position")
+            motor: 电机名称
+            value: 目标值
+        """
+        self.sync_write(data_name, {motor: value})
 
     # Abstract methods implementation
     def _assert_protocol_is_compatible(self, instruction_name: str) -> None:
