@@ -248,7 +248,7 @@ class MiracleRobotROS2(Robot):
 
         # Capture camera images
         for cam_key, cam in self.cameras.items():
-            obs_dict[cam_key] = cam.get_latest_frame(timeout_ms=100)
+            obs_dict[cam_key] = cam.read_latest()
 
         return obs_dict
 
