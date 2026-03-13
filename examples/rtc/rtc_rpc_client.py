@@ -48,8 +48,6 @@ from lerobot.robots import (  # noqa: F401
     Robot,
     RobotConfig,
     koch_follower,
-    so100_follower,
-    so101_follower,
 )
 from lerobot.robots.utils import make_robot_from_config
 from lerobot.processor.factory import make_default_robot_action_processor
@@ -68,7 +66,7 @@ try:
 except ImportError:
     pass
 try:
-    from lerobot.robots import bi_so100_follower, omx_follower  # noqa: F401
+    from lerobot.robots import bi_so_follower, omx_follower, so_follower  # noqa: F401
 except ImportError:
     pass
 
