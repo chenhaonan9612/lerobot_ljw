@@ -49,7 +49,6 @@ else:
 
 
 from lerobot.configs.policies import PreTrainedConfig
-from lerobot.policies.lora import apply_lora_to_pi0_model, get_lora_param_count
 from lerobot.policies.pi0.configuration_pi0 import DEFAULT_IMAGE_SIZE, PI0Config
 from lerobot.policies.pretrained import PreTrainedPolicy, T
 from lerobot.policies.rtc.modeling_rtc import RTCProcessor
@@ -961,12 +960,6 @@ class PI0Policy(PreTrainedPolicy):
 
         self.model.to(config.device)
 
-        # LoRA state tracking
-        # Note: LoRA is NOT applied during __init__ because from_pretrained() handles
-        # the injection order based on checkpoint contents (LoRA checkpoint vs base checkpoint).
-        self._lora_enabled = False
-        self._lora_pending = (config.lora_config is not None and config.lora_config.enabled)
-
         self.reset()
 
     @classmethod
@@ -1036,10 +1029,6 @@ class PI0Policy(PreTrainedPolicy):
             except Exception as e:
                 print(f"Could not load state dict from remote files: {e}")
                 print("Returning model without loading pretrained weights")
-                # Still apply LoRA even without pretrained weights
-                if hasattr(model, '_lora_pending') and model._lora_pending:
-                    model._apply_lora()
-                    model._lora_pending = False
                 return model
 
             # First, fix any key differences (see openpi model.py, _fix_pytorch_state_dict_keys)
@@ -1059,14 +1048,6 @@ class PI0Policy(PreTrainedPolicy):
 
             if remap_count > 0:
                 print(f"Remapped {remap_count} state dict keys")
-
-            # If checkpoint already contains LoRA adapter tensors, LoRA modules must exist
-            # before loading or adapter weights will be treated as unexpected keys.
-            checkpoint_has_lora = any(".lora_" in key for key in remapped_state_dict)
-            if checkpoint_has_lora and hasattr(model, "_lora_pending") and model._lora_pending:
-                print("Detected LoRA weights in checkpoint; applying LoRA modules before loading")
-                model._apply_lora()
-                model._lora_pending = False
 
             # Load the remapped state dict into the model
             missing_keys, unexpected_keys = model.load_state_dict(remapped_state_dict, strict=strict)
@@ -1097,10 +1078,7 @@ class PI0Policy(PreTrainedPolicy):
         except Exception as e:
             print(f"Warning: Could not load state dict: {e}")
 
-        # For base checkpoints (without LoRA tensors), apply LoRA after loading base weights.
-        if hasattr(model, '_lora_pending') and model._lora_pending:
-            model._apply_lora()
-            model._lora_pending = False
+        return model
 
         return model
 
@@ -1163,29 +1141,7 @@ class PI0Policy(PreTrainedPolicy):
         return fixed_state_dict
 
     def get_optim_params(self) -> dict:
-        if self._lora_enabled:
-            # In LoRA mode, only optimize trainable parameters
-            # This avoids allocating optimizer states for frozen parameters, saving VRAM
-            trainable_params = [p for p in self.parameters() if p.requires_grad]
-            logging.info(f"LoRA mode: optimizing {len(trainable_params)} parameter groups")
-            return trainable_params
         return self.parameters()
-
-    def _apply_lora(self):
-        """Apply LoRA adapters to the model."""
-        logging.info("Applying LoRA adapters to PI0 model...")
-        frozen_count, trainable_count = apply_lora_to_pi0_model(
-            self.model, self.config.lora_config
-        )
-        self._lora_enabled = True
-        param_info = get_lora_param_count(self.model)
-        logging.info(
-            f"LoRA applied: {trainable_count:,} trainable params, {frozen_count:,} frozen params"
-        )
-        logging.info(
-            f"  LoRA params: {param_info['lora_params']:,}, "
-            f"Non-LoRA trainable: {param_info['non_lora_trainable_params']:,}"
-        )
 
     def reset(self):
         """Reset internal state - called when environment resets."""
