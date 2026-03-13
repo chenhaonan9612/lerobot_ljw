@@ -26,7 +26,8 @@ from typing import Any
 
 import numpy as np
 
-from lerobot.motors import Motor, MotorsBus
+from lerobot.motors import Motor
+from lerobot.motors.motors_bus import MotorsBusBase as MotorsBus
 
 # from .ros2_topic_manager import ROS2TopicManager
 from .ros2_direct_manager import ROS2DirectManager
@@ -89,7 +90,7 @@ class MiracleMotorsBus(MotorsBus):
     def is_connected(self) -> bool:
         return self._is_connected
 
-    def connect(self) -> None:
+    def connect(self, handshake: bool = True) -> None:
         """Connect to ROS2 Service bridge."""
         if self._is_connected:
             logger.warning("Miracle motor bus is already connected")
@@ -222,9 +223,18 @@ class MiracleMotorsBus(MotorsBus):
 
         return self.ros2_manager.send_hand_state(joint_angles, speed, torque_limit)
 
-    def read(self) -> dict[str, float]:
+    def read(self, data_name: str, motor: str) -> Any:
+        """Read a value from a single motor."""
+        result = self.sync_read(data_name, [motor])
+        return result[motor]
+
+    def read_all(self) -> dict[str, float]:
         """Read current joint positions."""
         return self.sync_read("Present_Position")
+
+    def write(self, data_name: str, motor: str, value: Any) -> None:
+        """Write a value to a single motor."""
+        self.sync_write(data_name, {motor: value})
 
     # Abstract methods - simplified implementations for ROS2 mode
     def _assert_protocol_is_compatible(self, instruction_name: str) -> None:
