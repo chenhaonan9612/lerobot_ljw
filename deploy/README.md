@@ -54,51 +54,51 @@ bash deploy/docker/03_docker_build_run.sh
 
 ---
 
-## 4. tensorrt/ — TensorRT 部署
+## 4. tensorrt/ — TensorRT 部署 (两阶段)
 
-| 文件 | 说明 |
-|------|------|
-| `04_tensorrt_export.sh` | 一键导出 ONNX + 兼容性处理 + 构建 TRT 引擎 |
-| `export_pi05_simple.py` | PI05 模型 ONNX 导出脚本 |
-| `convert_layernorm.py` | ONNX 兼容性后处理（拆解 LayerNorm、修复 CumSum 类型） |
-| `convert_layernorm_simple.py` | 简化版 opset 降级脚本（备用） |
-| `05_tensorrt_inference.py` | TensorRT 推理脚本 |
-| `06_tensorrt_policy_server.py` | TensorRT 异步推理 Policy Server |
-| `start_trt_server.sh` | 快速启动 Policy Server |
-| `test_trt_inference.py` | TRT 引擎功能验证与 benchmark |
-| `README_TensorRT.md` | TensorRT 部署使用说明 |
-| `README_TensorRT_Async.md` | TensorRT 异步推理集成说明 |
-| `TENSORRT_DEPLOYMENT.md` | 部署实际结果、问题与解决方案 |
-| `TENSORRT_GUIDE.md` | TensorRT 原理与面试问答总结 |
+采用两阶段分离部署，适配 Jetson Orin (Python 3.8 + TRT 8.5.2):
 
-### 完整 TensorRT 部署流程
+| 文件 | 阶段 | 说明 |
+|------|------|------|
+| `04_tensorrt_export.sh` | 阶段 1 (主机) | 一键 ONNX 导出 + onnxsim + TRT 8.5 兼容处理 |
+| `export_pi05_simple.py` | 阶段 1 (主机) | PI05 ONNX 导出 + 简化 + 兼容处理 |
+| `convert_layernorm.py` | 阶段 1 (主机) | ONNX 兼容性后处理 (拆解 LayerNorm + CumSum 修复) |
+| `convert_layernorm_simple.py` | - | 简化版 opset 降级脚本 (备用) |
+| `build_trt_engine_orin.sh` | 阶段 2 (Orin) | TRT 引擎构建 (支持 FP16/INT8) |
+| `05_tensorrt_inference.py` | 阶段 2 (Orin) | TensorRT 推理脚本 (Py3.8 兼容) |
+| `06_tensorrt_policy_server.py` | 阶段 2 (Orin) | TensorRT gRPC Policy Server (Py3.8 兼容) |
+| `start_trt_server.sh` | 阶段 2 (Orin) | 快速启动 Policy Server |
+| `test_trt_inference.py` | 阶段 2 (Orin) | TRT 引擎功能验证与 benchmark |
+| `README_TensorRT.md` | - | TensorRT 部署使用说明 |
+| `README_TensorRT_Async.md` | - | TensorRT 异步推理集成说明 |
+| `TENSORRT_DEPLOYMENT.md` | - | 完整部署指南 (含问题解决) |
+| `TENSORRT_GUIDE.md` | - | TensorRT 原理与面试问答总结 |
+
+### 完整两阶段部署流程
 
 ```bash
-# 步骤 1: 一键导出（包含 ONNX 导出 + 兼容性处理 + TRT 构建）
-bash deploy/tensorrt/04_tensorrt_export.sh
+# ===== 阶段 1: 训练主机 (Python 3.12 + PyTorch) =====
 
-# 或分步执行：
-# 1a. 导出 ONNX
-python deploy/tensorrt/export_pi05_simple.py \
-    --model_path <MODEL_PATH> --output_dir deploy/trt_engines
+# 一键导出 ONNX + onnxsim 简化 + TRT 8.5 兼容处理
+bash deploy/tensorrt/04_tensorrt_export.sh <MODEL_PATH> deploy/trt_engines
 
-# 1b. ONNX 兼容性处理（TRT 8.5 必需）
-python deploy/tensorrt/convert_layernorm.py \
-    -i deploy/trt_engines/pi05_model.onnx \
-    -o deploy/trt_engines/pi05_model_trt85.onnx
+# 传输到 Orin
+scp deploy/trt_engines/pi05_model_trt85.onnx orin:~/deploy/
+scp deploy/trt_engines/pi05_model_trt85.onnx.data orin:~/deploy/
 
-# 1c. 构建 TRT 引擎
-/usr/src/tensorrt/bin/trtexec \
-    --onnx=deploy/trt_engines/pi05_model_trt85.onnx \
-    --saveEngine=deploy/trt_engines_out/pi05_model.trt \
-    --fp16 --workspace=4096 --verbose
+# ===== 阶段 2: Jetson Orin (Python 3.8 + TRT 8.5.2) =====
 
-# 步骤 2: 测试推理
-python deploy/tensorrt/test_trt_inference.py \
-    --engine deploy/trt_engines_out/pi05_model.trt
+# 构建 TRT 引擎
+bash deploy/tensorrt/build_trt_engine_orin.sh ~/deploy/pi05_model_trt85.onnx
 
-# 步骤 3: 启动 Policy Server
-bash deploy/tensorrt/start_trt_server.sh
+# 测试推理
+python3 deploy/tensorrt/test_trt_inference.py \
+    --engine ~/deploy/trt_engines_out/pi05_model.trt \
+    --config <MODEL_PATH>/config.json
+
+# 启动 Policy Server
+ENGINE_PATH=~/deploy/trt_engines_out/pi05_model.trt \
+    bash deploy/tensorrt/start_trt_server.sh
 ```
 
 ---

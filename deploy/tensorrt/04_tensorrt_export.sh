@@ -1,193 +1,109 @@
 #!/bin/bash
-# Simplified TensorRT export script - assumes system dependencies are installed
-# Run this after: sudo apt-get install -y python3.8-venv python3.8-dev libjpeg-dev zlib1g-dev libpng-dev
-# TensorRT Export Script for PI05 Model on Jetson Orin
-# This script exports PyTorch model to ONNX and builds TensorRT engine
+# ==================================================================
+# 阶段 1: ONNX 导出 (在训练主机上运行, Python 3.10+)
+# ==================================================================
+#
+# 此脚本在训练主机 (Python 3.12, PyTorch, CUDA) 上运行，完成:
+#   1. 加载 PI05 PyTorch checkpoint
+#   2. 导出 ONNX (opset 16, 兼容 TRT 8.5.2)
+#   3. (可选) onnxsim 简化 (~15% 节点精简)
+#   4. LayerNorm 拆解 + CumSum 类型修复 (TRT 8.5 兼容)
+#
+# 产物: pi05_model_trt85.onnx + pi05_model_trt85.onnx.data
+# 将这两个文件传输到 Jetson Orin, 使用 build_trt_engine_orin.sh 构建 TRT 引擎
+#
+# 用法:
+#   bash deploy/tensorrt/04_tensorrt_export.sh [MODEL_PATH] [OUTPUT_DIR]
+#
+# 两阶段部署流程:
+#   阶段 1 (本脚本, 主机):  PyTorch → ONNX → onnxsim → TRT85兼容处理
+#   阶段 2 (Orin):          build_trt_engine_orin.sh → .trt 引擎
+# ==================================================================
 
 set -e
-MODEL_PATH="${1:-/home/galbot/VLA_PROJECTS/lerobotpiper/outputs/pi05_piper_filtered_static_no_interpolation_lora_vision/checkpoints/030000/pretrained_model}"
-OUTPUT_DIR="${2:-/home/galbot/VLA_PROJECTS/lerobotpiper/deploy/trt_engines}"
 
-echo "=== TensorRT Export for PI05 ==="
-echo "Model path: $MODEL_PATH"
-echo "Output dir: $OUTPUT_DIR"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-# Check if model exists
+MODEL_PATH="${1:?用法: $0 <MODEL_PATH> [OUTPUT_DIR]}"
+OUTPUT_DIR="${2:-$PROJECT_ROOT/deploy/trt_engines}"
+
+echo "============================================================"
+echo "  PI05 ONNX 导出 (阶段 1 - 训练主机)"
+echo "============================================================"
+echo "  模型路径:  $MODEL_PATH"
+echo "  输出目录:  $OUTPUT_DIR"
+echo "  Python:    $(python3 --version 2>&1)"
+echo "============================================================"
+
+# 检查模型路径
 if [ ! -d "$MODEL_PATH" ]; then
-    echo "Error: Model path does not exist: $MODEL_PATH"
+    echo "错误: 模型路径不存在: $MODEL_PATH"
     exit 1
 fi
 
-# Create output directory
+# 创建输出目录
 mkdir -p "$OUTPUT_DIR"
 
-# Check TensorRT installation
-if ! dpkg -l | grep -q tensorrt; then
-    echo "Warning: TensorRT not found via dpkg. Checking Python..."
-fi
-
-# Install system dependencies if needed
-echo "Checking system dependencies..."
-NEED_INSTALL=false
-
-if ! dpkg -l | grep -q python3.8-venv; then
-    echo "  - python3.8-venv: NOT FOUND"
-    NEED_INSTALL=true
-else
-    echo "  - python3.8-venv: OK"
-fi
-
-if ! dpkg -l | grep -q python3.8-dev; then
-    echo "  - python3.8-dev: NOT FOUND"
-    NEED_INSTALL=true
-else
-    echo "  - python3.8-dev: OK"
-fi
-
-if [ "$NEED_INSTALL" = true ]; then
-    echo ""
-    echo "Installing missing system packages..."
-    echo "This requires sudo privileges. You may be prompted for password."
-    sudo apt-get update
-    sudo apt-get install -y python3.8-venv python3.8-dev
-    echo "✓ System dependencies installed"
-fi
-
-# Create and activate venv if not exists (using system Python 3.8)
-VENV_PATH=~/venvs/lerobot_trt
-if [ ! -d "$VENV_PATH" ]; then
-    echo ""
-    echo "Creating new virtual environment with Python 3.8: $VENV_PATH"
-    python3.8 -m venv "$VENV_PATH"
-    source "$VENV_PATH/bin/activate"
-
-    echo ""
-    echo "Installing Python dependencies..."
-    pip install --upgrade pip
-
-    # Install PyTorch from NVIDIA JetPack 5.1.2 repository
-    echo ""
-    echo "Step 1/6: Installing PyTorch for JetPack 5.1.2..."
-    pip install --extra-index-url https://developer.download.nvidia.com/compute/redist/jp/v512/pytorch/ torch
-    echo "✓ PyTorch installed"
-
-    # Install torchvision build dependencies
-    echo ""
-    echo "Step 2/6: Installing torchvision build dependencies..."
-    sudo apt-get install -y libjpeg-dev zlib1g-dev libpng-dev
-    echo "✓ Build dependencies installed"
-
-    # Install torchvision from source (not available in JetPack repo)
-    echo ""
-    echo "Step 3/6: Building torchvision from source (this may take 10-20 minutes)..."
-    cd /tmp
-    if [ -d "torchvision" ]; then
-        rm -rf torchvision
-    fi
-    git clone --branch v0.16.0 --depth 1 https://github.com/pytorch/vision torchvision
-    cd torchvision
-    export BUILD_VERSION=0.16.0
-    python setup.py install --quiet
-    cd /home/galbot/VLA_PROJECTS/lerobotpiper
-    rm -rf /tmp/torchvision
-    echo "✓ torchvision built and installed"
-
-    # Install TensorRT / ONNX tooling
-    echo ""
-    echo "Step 4/6: Installing ONNX and TensorRT tooling..."
+# 验证 Python 环境
+echo ""
+echo "验证 Python 环境..."
+python3 -c "import torch; print(f'  PyTorch: {torch.__version__}')"
+python3 -c "import torch; print(f'  CUDA available: {torch.cuda.is_available()}')"
+python3 -c "import onnx; print(f'  ONNX: {onnx.__version__}')" 2>/dev/null || {
+    echo "  ONNX 未安装, 正在安装..."
     pip install onnx
-    pip install tensorrt || echo "Warning: tensorrt pip install failed, will use system TensorRT"
+}
 
-    # Install PyCUDA for TensorRT
-    echo ""
-    echo "Step 5/6: Installing PyCUDA..."
-    pip install pycuda
-    echo "✓ PyCUDA installed"
+# 检查 onnxsim (可选)
+SIMPLIFY_FLAG=""
+python3 -c "import onnxsim" 2>/dev/null && {
+    echo "  onnxsim: OK"
+    SIMPLIFY_FLAG=""
+} || {
+    echo "  onnxsim: 未安装 (跳过简化, 可选安装: pip install onnx-simplifier)"
+    SIMPLIFY_FLAG="--no-simplify"
+}
 
-    # Install lerobot dependencies
-    echo ""
-    echo "Step 6/6: Installing LeRobot dependencies..."
-    cd /home/galbot/VLA_PROJECTS/lerobotpiper
-    pip install -e . --quiet
-    pip install "lerobot[pi]" --quiet
-    echo "✓ LeRobot dependencies installed"
-
-    echo ""
-    echo "✓ Virtual environment setup complete!"
-else
-    source "$VENV_PATH/bin/activate"
-    echo "✓ Activated existing venv: $VENV_PATH"
-fi
-
-# Ensure ONNX / TensorRT tooling exists in the active environment
-python -c "import onnx" 2>/dev/null || pip install onnx
-python -c "import tensorrt" 2>/dev/null || pip install tensorrt || echo "Warning: tensorrt import unavailable in venv, scripts may rely on system TensorRT"
-
-# Verify Python environment
+# 导出 ONNX (包含 onnxsim 简化 + TRT 8.5 兼容性处理)
 echo ""
-echo "Verifying Python environment..."
-python --version
-echo "PyTorch version: $(python -c 'import torch; print(torch.__version__)')"
-echo "CUDA available: $(python -c 'import torch; print(torch.cuda.is_available())')"
+echo "============================================================"
+echo "  开始 ONNX 导出 + TRT 8.5 兼容性处理"
+echo "============================================================"
 
-# Export to ONNX
-echo ""
-echo "=== Exporting to ONNX ==="
-python3 deploy/tensorrt/export_pi05_simple.py \
+python3 "$SCRIPT_DIR/export_pi05_simple.py" \
     --model_path "$MODEL_PATH" \
-    --output_dir "$OUTPUT_DIR"
+    --output_dir "$OUTPUT_DIR" \
+    --opset 16 \
+    $SIMPLIFY_FLAG
 
+# 检查产物
 ONNX_PATH="$OUTPUT_DIR/pi05_model.onnx"
-TRT_ONNX_PATH="$OUTPUT_DIR/pi05_model_trt85.onnx"
+TRT85_PATH="$OUTPUT_DIR/pi05_model_trt85.onnx"
 
-if [ ! -f "$ONNX_PATH" ]; then
-    echo "Error: ONNX export failed"
+if [ -f "$TRT85_PATH" ]; then
+    echo ""
+    echo "============================================================"
+    echo "  ✓ 阶段 1 完成!"
+    echo "============================================================"
+    echo ""
+    echo "  产物文件:"
+    ls -lh "$TRT85_PATH" "$TRT85_PATH.data" 2>/dev/null
+    echo ""
+    echo "  下一步:"
+    echo "  1. 将以下文件传输到 Jetson Orin:"
+    echo "     scp $TRT85_PATH orin:~/deploy/"
+    echo "     scp $TRT85_PATH.data orin:~/deploy/"
+    echo ""
+    echo "  2. 在 Orin 上构建 TRT 引擎:"
+    echo "     bash deploy/tensorrt/build_trt_engine_orin.sh ~/deploy/pi05_model_trt85.onnx"
+    echo ""
+elif [ -f "$ONNX_PATH" ]; then
+    echo ""
+    echo "  ⚠ TRT 8.5 兼容处理未完成, 但原始 ONNX 已导出: $ONNX_PATH"
+    echo "  请手动运行 convert_layernorm.py:"
+    echo "    python3 deploy/tensorrt/convert_layernorm.py -i $ONNX_PATH -o $TRT85_PATH"
+else
+    echo "错误: ONNX 导出失败"
     exit 1
 fi
-
-echo "✓ ONNX export successful: $ONNX_PATH"
-
-# TensorRT 8.5 on JetPack 5.x cannot import several ops emitted by the PI05 export
-# directly (LayerNormalization opset17, CumSum with bool input).
-# convert_layernorm.py handles:
-#   1. Decompose LayerNormalization into basic ops (ReduceMean, Sub, Mul, Sqrt, Div, Add)
-#   2. Insert Cast(bool -> int32) before CumSum nodes
-#   3. Downgrade opset 17 -> 16
-echo ""
-echo "=== Rewriting ONNX for TensorRT 8.5 compatibility ==="
-python3 deploy/tensorrt/convert_layernorm.py \
-    --input "$ONNX_PATH" \
-    --output "$TRT_ONNX_PATH"
-
-if [ ! -f "$TRT_ONNX_PATH" ]; then
-    echo "Error: ONNX compatibility rewrite failed"
-    exit 1
-fi
-
-echo "✓ TensorRT-compatible ONNX written to: $TRT_ONNX_PATH"
-
-# Build TensorRT engine
-echo ""
-echo "=== Building TensorRT engine ==="
-echo "This may take 5-15 minutes depending on model size..."
-
-trtexec \
-    --onnx="$TRT_ONNX_PATH" \
-    --saveEngine="$OUTPUT_DIR/pi05_model.trt" \
-    --fp16 \
-    --workspace=4096 \
-    --verbose
-
-if [ ! -f "$OUTPUT_DIR/pi05_model.trt" ]; then
-    echo "Error: TensorRT engine build failed"
-    exit 1
-fi
-
-echo ""
-echo "=== Export Complete ==="
-echo "TensorRT engine: $OUTPUT_DIR/pi05_model.trt"
-echo ""
-echo "Next steps:"
-echo "  1. Test inference: python deploy/tensorrt/05_tensorrt_inference.py"
-echo "  2. Start async server: python deploy/tensorrt/06_tensorrt_policy_server.py --engine_path $OUTPUT_DIR/pi05_model.trt"
-echo "  3. Benchmark: trtexec --loadEngine=$OUTPUT_DIR/pi05_model.trt"

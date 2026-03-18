@@ -39,7 +39,7 @@ import threading
 import time
 from concurrent import futures
 from queue import Empty, Queue
-from typing import Any
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import grpc
 import numpy as np
@@ -143,14 +143,14 @@ class TensorRTEngine:
             self._cuda_ctx.pop()
 
     @property
-    def input_names(self) -> tuple[str, ...]:
+    def input_names(self) -> Tuple[str, ...]:
         return tuple(self.inputs.keys())
 
     @property
-    def output_names(self) -> tuple[str, ...]:
+    def output_names(self) -> Tuple[str, ...]:
         return tuple(self.outputs.keys())
 
-    def infer(self, input_dict: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    def infer(self, input_dict: Dict[str, np.ndarray]) -> Dict[str, np.ndarray]:
         """Run TensorRT inference (thread-safe via CUDA context push/pop)."""
         self._cuda_ctx.push()
         try:
@@ -215,20 +215,20 @@ class TensorRTPolicyServer(services_pb2_grpc.AsyncInferenceServicer):
         self.lerobot_features = None
         self.actions_per_chunk = None
         self.trt_engine = None  # TensorRT engine (replaces self.policy)
-        self.preprocessor: PolicyProcessorPipeline[dict[str, Any], dict[str, Any]] | None = None
-        self.postprocessor: PolicyProcessorPipeline[PolicyAction, PolicyAction] | None = None
+        self.preprocessor: Optional[PolicyProcessorPipeline] = None
+        self.postprocessor: Optional[PolicyProcessorPipeline] = None
         self.current_instruction = None
         self.policy_image_features = None
 
     def _prepare_trt_inputs(
-        self, preprocessed_observation: dict[str, Any]
-    ) -> dict[str, np.ndarray]:
+        self, preprocessed_observation: Dict[str, Any]
+    ) -> Dict[str, np.ndarray]:
         """Keep only TensorRT engine inputs from the preprocessor output."""
         if self.trt_engine is None:
             raise RuntimeError("TensorRT engine is not initialized")
 
-        trt_inputs: dict[str, np.ndarray] = {}
-        missing_inputs: list[str] = []
+        trt_inputs: Dict[str, np.ndarray] = {}
+        missing_inputs: List[str] = []
 
         for input_name in self.trt_engine.input_names:
             if input_name not in preprocessed_observation:
@@ -257,7 +257,7 @@ class TensorRTPolicyServer(services_pb2_grpc.AsyncInferenceServicer):
 
         return trt_inputs
 
-    def _extract_action_output(self, outputs: dict[str, np.ndarray]) -> np.ndarray:
+    def _extract_action_output(self, outputs: Dict[str, np.ndarray]) -> np.ndarray:
         """Resolve the action chunk output from TensorRT."""
         if "action" in outputs:
             return outputs["action"]
@@ -478,14 +478,14 @@ class TensorRTPolicyServer(services_pb2_grpc.AsyncInferenceServicer):
 
         return False
 
-    def _time_action_chunk(self, t_0: float, action_chunk: list[torch.Tensor], i_0: int) -> list[TimedAction]:
+    def _time_action_chunk(self, t_0: float, action_chunk: "List[torch.Tensor]", i_0: int) -> "List[TimedAction]":
         """Turn a chunk of actions into a list of TimedAction instances."""
         return [
             TimedAction(timestamp=t_0 + i * self.config.environment_dt, timestep=i_0 + i, action=action)
             for i, action in enumerate(action_chunk)
         ]
 
-    def _get_action_chunk_trt(self, observation: dict[str, torch.Tensor]) -> torch.Tensor:
+    def _get_action_chunk_trt(self, observation: "Dict[str, torch.Tensor]") -> "torch.Tensor":
         """Get action chunk using TensorRT inference (replaces policy.predict_action_chunk)."""
         input_dict = self._prepare_trt_inputs(observation)
 
@@ -502,7 +502,7 @@ class TensorRTPolicyServer(services_pb2_grpc.AsyncInferenceServicer):
 
         return chunk[:, : self.actions_per_chunk, :]
 
-    def _predict_action_chunk(self, observation_t: TimedObservation) -> list[TimedAction]:
+    def _predict_action_chunk(self, observation_t: "TimedObservation") -> "List[TimedAction]":
         """Predict an action chunk based on an observation (using TensorRT)."""
         # 1. Prepare observation
         start_prepare = time.perf_counter()
