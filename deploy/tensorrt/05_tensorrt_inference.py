@@ -2,14 +2,24 @@
 """
 TensorRT Inference Script for PI05 Policy on Jetson Orin.
 Loads TensorRT engine and performs real-time inference with logging.
+
+兼容 Python 3.8+ (Jetson Orin JetPack 5.x)
 """
+
+from __future__ import annotations
 
 import argparse
 import logging
+import sys
 import time
 from pathlib import Path
+from typing import Dict, Optional
 
 import numpy as np
+
+# Add system packages for TensorRT (Jetson)
+sys.path.append('/usr/lib/python3.8/dist-packages')
+
 import tensorrt as trt
 import torch
 
@@ -53,7 +63,7 @@ class TensorRTInference:
         logger.info(f"Inputs: {self.input_names}")
         logger.info(f"Outputs: {self.output_names}")
 
-    def infer(self, inputs: dict) -> dict[str, np.ndarray]:
+    def infer(self, inputs: Dict[str, "torch.Tensor"]) -> Dict[str, np.ndarray]:
         """Run inference.
 
         Args:
@@ -87,7 +97,7 @@ class TensorRTInference:
         return {name: tensor.cpu().numpy() for name, tensor in outputs.items()}
 
 
-def preprocess_observation(obs: dict) -> dict:
+def preprocess_observation(obs: dict) -> Dict[str, "torch.Tensor"]:
     """Preprocess raw observation into model inputs.
 
     Args:
