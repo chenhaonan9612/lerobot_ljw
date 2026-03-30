@@ -13,17 +13,32 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-from unittest.mock import MagicMock
+import logging
 
-import numpy as np
-import pandas as pd
+import pytest
+import torch
 from datasets import Dataset
 
-from lerobot.datasets.push_dataset_to_hub.utils import calculate_episode_data_index
-from lerobot.datasets.sampler import ActionAwareSampler, EpisodeAwareSampler
-from lerobot.datasets.utils import (
+from lerobot.datasets.io_utils import (
     hf_transform_to_torch,
 )
+from lerobot.datasets.sampler import EpisodeAwareSampler
+
+
+def calculate_episode_data_index(hf_dataset: Dataset) -> dict[str, torch.Tensor]:
+    """Calculate episode data index for testing. Returns {"from": Tensor, "to": Tensor}."""
+    episode_data_index: dict[str, list[int]] = {"from": [], "to": []}
+    current_episode = None
+    if len(hf_dataset) == 0:
+        return {"from": torch.tensor([]), "to": torch.tensor([])}
+    for idx, episode_idx in enumerate(hf_dataset["episode_index"]):
+        if episode_idx != current_episode:
+            episode_data_index["from"].append(idx)
+            if current_episode is not None:
+                episode_data_index["to"].append(idx)
+            current_episode = episode_idx
+    episode_data_index["to"].append(idx + 1)
+    return {k: torch.tensor(v) for k, v in episode_data_index.items()}
 
 
 def test_drop_n_first_frames():
@@ -96,149 +111,26 @@ def test_shuffle():
     assert set(sampler) == {0, 1, 2, 3, 4, 5}
 
 
-def _create_mock_dataset(actions: list, episode_indices: list) -> MagicMock:
-    """Helper to create a mock LeRobotDataset for testing ActionAwareSampler."""
-    mock_dataset = MagicMock()
-
-    # Calculate episode boundaries
-    hf_dataset = Dataset.from_dict(
-        {
-            "episode_index": episode_indices,
-            "action": actions,
-        }
-    )
-    episode_data_index = calculate_episode_data_index(hf_dataset)
-
-    # Setup mock metadata
-    mock_dataset.meta.episodes = pd.DataFrame(
-        {
-            "dataset_from_index": episode_data_index["from"].tolist(),
-            "dataset_to_index": episode_data_index["to"].tolist(),
-        }
-    )
-
-    # Setup mock hf_dataset
-    mock_dataset.hf_dataset = hf_dataset
-    mock_dataset._ensure_hf_dataset_loaded = MagicMock()
-
-    return mock_dataset
+def test_negative_drop_first_frames_raises():
+    with pytest.raises(ValueError, match="drop_n_first_frames must be >= 0"):
+        EpisodeAwareSampler([0], [10], drop_n_first_frames=-1)
 
 
-def test_action_aware_sampler_filters_static_frames():
-    """Test that static frames (where action delta < threshold) are filtered out."""
-    # Actions: frame 0->1 has delta, 1->2 is static, 2->3 has delta
-    actions = [
-        [0.0, 0.0],  # frame 0
-        [1.0, 1.0],  # frame 1: delta from 0 = 1.0 (keep frame 0)
-        [1.0, 1.0],  # frame 2: delta from 1 = 0.0 (filter frame 1)
-        [2.0, 2.0],  # frame 3: delta from 2 = 1.0 (keep frame 2)
-    ]
-    episode_indices = [0, 0, 0, 0]
-
-    mock_dataset = _create_mock_dataset(actions, episode_indices)
-    sampler = ActionAwareSampler(
-        mock_dataset,
-        action_delta_threshold=1e-5,
-        shuffle=False,
-    )
-
-    # Frame 0: delta to frame 1 is 1.0 >= threshold -> keep
-    # Frame 1: delta to frame 2 is 0.0 < threshold -> filter
-    # Frame 2: delta to frame 3 is 1.0 >= threshold -> keep
-    # Frame 3: last frame -> always keep
-    assert sampler.indices == [0, 2, 3]
-    assert len(sampler) == 3
+def test_negative_drop_last_frames_raises():
+    with pytest.raises(ValueError, match="drop_n_last_frames must be >= 0"):
+        EpisodeAwareSampler([0], [10], drop_n_last_frames=-1)
 
 
-def test_action_aware_sampler_with_multiple_episodes():
-    """Test filtering across multiple episodes."""
-    actions = [
-        # Episode 0: all moving
-        [0.0],  # frame 0
-        [1.0],  # frame 1
-        # Episode 1: static
-        [0.0],  # frame 2
-        [0.0],  # frame 3
-        # Episode 2: moving
-        [0.0],  # frame 4
-        [1.0],  # frame 5
-    ]
-    episode_indices = [0, 0, 1, 1, 2, 2]
-
-    mock_dataset = _create_mock_dataset(actions, episode_indices)
-    sampler = ActionAwareSampler(
-        mock_dataset,
-        action_delta_threshold=1e-5,
-        shuffle=False,
-    )
-
-    # Episode 0: frame 0 (delta=1.0, keep), frame 1 (last, keep)
-    # Episode 1: frame 2 (delta=0.0, filter), frame 3 (last, keep)
-    # Episode 2: frame 4 (delta=1.0, keep), frame 5 (last, keep)
-    assert sampler.indices == [0, 1, 3, 4, 5]
+def test_all_episodes_dropped_raises():
+    # All episodes have 1 frame, drop_n_first_frames=1 removes all
+    with pytest.raises(ValueError, match="No valid frames remain"):
+        EpisodeAwareSampler([0, 1, 2], [1, 2, 3], drop_n_first_frames=1)
 
 
-def test_action_aware_sampler_with_drop_frames():
-    """Test that drop_n_first/last_frames works with action filtering."""
-    actions = [
-        [0.0],  # frame 0
-        [1.0],  # frame 1
-        [2.0],  # frame 2
-        [3.0],  # frame 3
-    ]
-    episode_indices = [0, 0, 0, 0]
-
-    mock_dataset = _create_mock_dataset(actions, episode_indices)
-    sampler = ActionAwareSampler(
-        mock_dataset,
-        drop_n_first_frames=1,
-        drop_n_last_frames=1,
-        action_delta_threshold=1e-5,
-        shuffle=False,
-    )
-
-    # After dropping: only frames 1, 2 remain
-    # Frame 1: delta to frame 2 is 1.0 >= threshold -> keep
-    # Frame 2: last valid frame -> keep
-    assert sampler.indices == [1, 2]
-
-
-def test_action_aware_sampler_with_episode_filter():
-    """Test that episode_indices_to_use works correctly."""
-    actions = [
-        [0.0],  # frame 0, ep 0
-        [1.0],  # frame 1, ep 0
-        [0.0],  # frame 2, ep 1
-        [1.0],  # frame 3, ep 1
-    ]
-    episode_indices = [0, 0, 1, 1]
-
-    mock_dataset = _create_mock_dataset(actions, episode_indices)
-    sampler = ActionAwareSampler(
-        mock_dataset,
-        episode_indices_to_use=[1],  # Only use episode 1
-        action_delta_threshold=1e-5,
-        shuffle=False,
-    )
-
-    # Only episode 1: frames 2, 3
-    # Frame 2: delta=1.0 -> keep
-    # Frame 3: last -> keep
-    assert sampler.indices == [2, 3]
-
-
-def test_action_aware_sampler_shuffle():
-    """Test that shuffle works correctly."""
-    actions = [[float(i)] for i in range(6)]
-    episode_indices = [0] * 6
-
-    mock_dataset = _create_mock_dataset(actions, episode_indices)
-    sampler = ActionAwareSampler(
-        mock_dataset,
-        action_delta_threshold=1e-5,
-        shuffle=True,
-    )
-
-    # All frames have delta=1.0, so all are kept
-    assert len(sampler) == 6
-    assert set(sampler) == {0, 1, 2, 3, 4, 5}
+def test_partial_episode_drop_warns(caplog):
+    # Episode 0: 1 frame (dropped), Episode 1: 5 frames (kept)
+    with caplog.at_level(logging.WARNING, logger="lerobot.datasets.sampler"):
+        sampler = EpisodeAwareSampler([0, 1], [1, 6], drop_n_first_frames=1)
+    # Episode 0 is skipped (1 frame, drop 1), Episode 1 keeps frames 2-5
+    assert sampler.indices == [2, 3, 4, 5]
+    assert "Episode 0" in caplog.text
