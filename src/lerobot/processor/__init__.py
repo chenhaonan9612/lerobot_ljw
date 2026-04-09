@@ -84,8 +84,10 @@ from .policy_robot_bridge import (
     RobotActionToPolicyActionProcessorStep,
 )
 from .relative_action_processor import (
-    AbsoluteToRelativeActionProcessorStep,
-    RelativeToAbsoluteActionProcessorStep,
+    AbsoluteActionsProcessorStep,
+    RelativeActionsProcessorStep,
+    to_absolute_actions,
+    to_relative_actions,
 )
 from .rename_processor import RenameObservationsProcessorStep
 from .ros2_processor import (
@@ -123,6 +125,8 @@ __all__ = [
     "make_default_teleop_action_processor",
     "make_default_robot_action_processor",
     "make_default_robot_observation_processor",
+    "AbsoluteActionsProcessorStep",
+    "RelativeActionsProcessorStep",
     "MapDeltaActionToRobotActionStep",
     "MapTensorToDeltaActionDictStep",
     "NormalizerProcessorStep",
@@ -153,6 +157,8 @@ __all__ = [
     "transition_to_batch",
     "TransitionKey",
     "TruncatedProcessorStep",
+    "to_absolute_actions",
+    "to_relative_actions",
     "UnnormalizerProcessorStep",
     "VanillaObservationProcessorStep",
     # Piper specific processors - use lazy import:
@@ -162,9 +168,6 @@ __all__ = [
     "EEDeltaToAbsoluteWithArmPrefix",
     "AddObservationEEPoseToActionWithArmPrefix",
     "SentActionToDataset",
-    # Relative action processors
-    "AbsoluteToRelativeActionProcessorStep",
-    "RelativeToAbsoluteActionProcessorStep",
     # Interpolation processor
     "ActionInterpolationProcessorStep",
 ]
