@@ -21,12 +21,12 @@ from typing import Any
 
 from lerobot.cameras.utils import make_cameras_from_configs
 from lerobot.motors import Motor, MotorNormMode
-from lerobot.motors.piper import PiperMotorsBus
+from lerobot.robots.robot import Robot
+from lerobot.robots.utils import ensure_safe_goal_position
 from lerobot.utils.errors import DeviceAlreadyConnectedError, DeviceNotConnectedError
 
-from ..robot import Robot
-from ..utils import ensure_safe_goal_position
-from .config_piper_follower import PiperRobotConfig
+from .config_piper_follower import PiperFollowerConfig
+from .motors import PiperMotorsBus
 
 logger = logging.getLogger(__name__)
 
@@ -34,17 +34,17 @@ logger = logging.getLogger(__name__)
 class PiperFollower(Robot):
     """
     Agilex Piper robotic arm follower.
-    
+
     This robot uses CAN bus communication to control a 6-DOF arm with a gripper.
     """
 
-    config_class = PiperRobotConfig
+    config_class = PiperFollowerConfig
     name = "piper_follower"
 
-    def __init__(self, config: PiperRobotConfig):
+    def __init__(self, config: PiperFollowerConfig):
         super().__init__(config)
         self.config = config
-        
+
         # Create motor bus for Piper arm
         self.bus = PiperMotorsBus(
             port=self.config.port,
@@ -61,9 +61,9 @@ class PiperFollower(Robot):
         )
 
         self.movement_speed = 90
-        
+
         self.go_home_triggered = False
-        
+
         # Create cameras
         self.cameras = make_cameras_from_configs(config.cameras)
 
@@ -76,7 +76,7 @@ class PiperFollower(Robot):
     def _cameras_ft(self) -> dict[str, tuple]:
         """Camera features for observation."""
         return {
-            cam: (self.config.cameras[cam].height, self.config.cameras[cam].width, 3) 
+            cam: (self.config.cameras[cam].height, self.config.cameras[cam].width, 3)
             for cam in self.cameras
         }
 
@@ -97,16 +97,16 @@ class PiperFollower(Robot):
 
     def reset(self) -> None:
         self.bus.go_home(self.movement_speed)
-        self.go_home_triggered=False
-        self.movement_speed=90
-    
+        self.go_home_triggered = False
+        self.movement_speed = 90
+
     def open_gripper(self) -> None:
         self.bus.sync_write("Goal_Position", {"gripper": 1}, 100)
 
     def connect(self, calibrate: bool = True) -> None:
         """
         Connect to the Piper arm and cameras.
-        
+
         Args:
             calibrate: If True, move to calibration position after connecting
         """
@@ -115,7 +115,7 @@ class PiperFollower(Robot):
 
         # Connect motor bus
         self.bus.connect()
-        
+
         # Connect cameras
         for cam in self.cameras.values():
             cam.connect()
@@ -123,8 +123,7 @@ class PiperFollower(Robot):
         # Configure motors
         self.configure()
 
-        #set robot go zero position
-                    # go zero position
+        # set robot go zero position
         self.bus.go_home(self.movement_speed)
 
         logger.info(f"{self} connected.")
@@ -133,7 +132,7 @@ class PiperFollower(Robot):
     def is_calibrated(self) -> bool:
         """
         Check if robot is calibrated.
-        
+
         For Piper, calibration is handled by the SDK, so always return True.
         """
         return True
@@ -141,7 +140,7 @@ class PiperFollower(Robot):
     def calibrate(self) -> None:
         """
         Calibrate the robot.
-        
+
         For Piper, calibration is handled by the SDK through initial positioning.
         This is a no-op for compatibility with the Robot interface.
         """
@@ -150,7 +149,7 @@ class PiperFollower(Robot):
     def configure(self) -> None:
         """
         Configure the robot.
-        
+
         For Piper, most configuration is handled by the SDK.
         This method is kept for compatibility with the Robot interface.
         """
@@ -159,7 +158,7 @@ class PiperFollower(Robot):
     def get_observation(self) -> dict[str, Any]:
         """
         Get current observation from robot.
-        
+
         Returns:
             Dictionary containing motor positions and camera images
         """
@@ -170,12 +169,11 @@ class PiperFollower(Robot):
         start = time.perf_counter()
         obs_dict = self.bus.read_all()
         obs_dict = {f"{motor}.pos": val for motor, val in obs_dict.items()}
-        
+
         dt_ms = (time.perf_counter() - start) * 1e3
         logger.debug(f"{self} read state: {dt_ms:.1f}ms")
 
         # Capture images from cameras
-        # 使用 read_latest 接口获取最新缓存帧
         for cam_key, cam in self.cameras.items():
             start = time.perf_counter()
             obs_dict[cam_key] = cam.read_latest()
@@ -187,10 +185,10 @@ class PiperFollower(Robot):
     def send_action(self, action: dict[str, Any]) -> dict[str, Any]:
         """
         Send action command to robot.
-        
+
         Args:
             action: Dictionary mapping motor names to target positions
-        
+
         Returns:
             The action actually sent (potentially clipped for safety)
         """
@@ -207,7 +205,6 @@ class PiperFollower(Robot):
 
         # Send goal position to the arm
         self.bus.sync_write("Goal_Position", goal_pos, self.movement_speed)
-        # self.bus.joint_write(list(goal_pos.values())[:-1],list(goal_pos.values())[-1],self.movement_speed)
         return {f"{motor}.pos": val for motor, val in goal_pos.items()}
 
     def disconnect(self):
@@ -217,29 +214,17 @@ class PiperFollower(Robot):
 
         # Disconnect motor bus
         self.bus.disconnect(self.config.disable_torque_on_disconnect)
-        
+
         # Disconnect cameras
         for cam in self.cameras.values():
             cam.disconnect()
 
         logger.info(f"{self} disconnected.")
-    
+
     def process_info_before_action(self, info: dict[str, Any] | None) -> None:
-        """处理 pipeline 传递的 info，配置机器人参数"""
+        """Process info from pipeline before sending action."""
         if info is None:
             return
-        
+
         if "movement_speed" in info:
             self.movement_speed = info["movement_speed"]
-        
-        #go home的逻辑交给ProcessorStep处理。
-        # if "go_home_triggered" in info:
-        #     if self.go_home_triggered == False:
-        #         self.go_home_triggered = info["go_home_triggered"]
-        #         if self.go_home_triggered:
-        #             self.bus.go_home(self.movement_speed)
-        #     else:
-        #         self.bus.go_home(self.movement_speed)
-        
-
-

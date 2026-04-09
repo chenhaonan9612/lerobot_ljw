@@ -38,8 +38,8 @@ from lerobot.processor.pipeline import (
     InfoProcessorStep
 )
 from lerobot.processor.core import EnvTransition, TransitionKey
-from lerobot.motors.piper import MOTOR_NAMES
-from lerobot.motors.piper.tables import PIPER_ZERO_POSE
+from lerobot_robot_piper.motors import MOTOR_NAMES
+from lerobot_robot_piper.motors.tables import PIPER_ZERO_POSE
 from lerobot.motors.miracle.tables import MIRACLE_ZERO_POSE
 
 # Lazy import for PiperKinematics (requires jax)

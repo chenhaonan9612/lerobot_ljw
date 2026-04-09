@@ -28,11 +28,11 @@ from lerobot.processor.converters import (
     transition_to_robot_action,
 )
 from lerobot.datasets.video_utils import VideoEncodingManager
-from lerobot.robots.piper_follower.config_piper_follower import PiperRobotConfig
-from lerobot.robots.piper_follower.piper_follower import PiperFollower
+from lerobot_robot_piper.config_piper_follower import PiperFollowerConfig as PiperRobotConfig
+from lerobot_robot_piper.piper_follower import PiperFollower
 from lerobot.scripts.lerobot_record import record_loop
-from lerobot.teleoperators.gamepad.configuration_gamepad import GamepadTeleopConfig
-from lerobot.teleoperators.gamepad.teleop_gamepad import GamepadTeleop
+from lerobot_teleoperator_piper_gamepad.config_piper_gamepad import PiperGamepadTeleopConfig
+from lerobot_teleoperator_piper_gamepad.piper_gamepad import PiperGamepadTeleop
 from lerobot.model.piper_kinematics import PiperKinematics
 from lerobot.processor.piper_processor import (
     DeltaBoundsAndSafety,
@@ -76,15 +76,14 @@ def main():
         cameras=camera_config,
         max_relative_target=100.0,  # 限制最大相对运动，暂时设置为100，不限制，DeltaBoundsAndSafety做了限制
     )
-    teleop_config = GamepadTeleopConfig(
+    teleop_config = PiperGamepadTeleopConfig(
         use_gripper=True,
         control_mode=CONTROL_MODE,
-        gamepad_type="piper",
     )
 
     # Initialize the robot and teleoperator
     robot = PiperFollower(robot_config)
-    gamepad = GamepadTeleop(teleop_config)
+    gamepad = PiperGamepadTeleop(teleop_config)
 
     # 运动学求解器
     kinematics_solver = PiperKinematics(

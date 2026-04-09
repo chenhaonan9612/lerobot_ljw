@@ -23,9 +23,6 @@ from ..config import TeleoperatorConfig
 @dataclass
 class GamepadTeleopConfig(TeleoperatorConfig):
     use_gripper: bool = True
-    
-    # 控制模式："joint"（关节空间增量）或 "pose"（位姿空间增量），只有gamepad_type为“piper”时才有效
-    control_mode: str = "joint"
 
-    #gamepad的类型 piper normal miracle
-    gamepad_type: str = "piper"
+    # gamepad type: "normal" or "miracle"
+    gamepad_type: str = "normal"

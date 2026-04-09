@@ -73,13 +73,28 @@ def is_image_key(k: str) -> bool:
 
 def resize_robot_observation_image(image: torch.tensor, resize_dims: tuple[int, int, int]) -> torch.tensor:
     assert image.ndim == 3, f"Image must be (C, H, W)! Received {image.shape}"
-    # (H, W, C) -> (C, H, W) for resizing from robot obsevation resolution to policy image resolution
+    # (H, W, C) -> (C, H, W) for resizing from robot observation resolution to policy image resolution
     image = image.permute(2, 0, 1)
-    dims = (resize_dims[1], resize_dims[2])
+    height, width = resize_dims[1], resize_dims[2]
     # Add batch dimension for interpolate: (C, H, W) -> (1, C, H, W)
-    image_batched = image.unsqueeze(0)
-    # Interpolate and remove batch dimension: (1, C, H, W) -> (C, H, W)
-    resized = torch.nn.functional.interpolate(image_batched, size=dims, mode="bilinear", align_corners=False)
+    image_batched = image.unsqueeze(0).float()
+
+    _, _, cur_height, cur_width = image_batched.shape
+    # Aspect-ratio-preserving resize with black padding (matches PI0/PI05 training behavior)
+    ratio = max(cur_width / width, cur_height / height)
+    resized_height = int(cur_height / ratio)
+    resized_width = int(cur_width / ratio)
+
+    resized = torch.nn.functional.interpolate(
+        image_batched, size=(resized_height, resized_width), mode="bilinear", align_corners=False
+    )
+
+    # Center-pad with black to reach target dimensions
+    pad_h0, remainder_h = divmod(height - resized_height, 2)
+    pad_h1 = pad_h0 + remainder_h
+    pad_w0, remainder_w = divmod(width - resized_width, 2)
+    pad_w1 = pad_w0 + remainder_w
+    resized = torch.nn.functional.pad(resized, (pad_w0, pad_w1, pad_h0, pad_h1), value=0.0)
 
     return resized.squeeze(0)
 
