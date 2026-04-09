@@ -306,6 +306,7 @@ def record_loop(
     display_data: bool = False,
     interpolator: ActionInterpolator | None = None,
     display_compressed_images: bool = False,
+    teleop_info_processor: RobotProcessorPipeline | None = None,
 ):
     if dataset is not None and dataset.fps != fps:
         raise ValueError(f"The dataset fps should be equal to requested fps ({dataset.fps} != {fps}).")
@@ -427,6 +428,11 @@ def record_loop(
             act = teleop.get_action()
             if robot.name == "unitree_g1":
                 teleop.send_feedback(obs)
+
+            # Process teleop info before action pipeline (e.g. gamepad Y-button reset-to-zero)
+            if teleop_info_processor is not None and hasattr(teleop, 'get_info'):
+                info = teleop.get_info()
+                act = teleop_info_processor((act, obs_processed, info))
 
             # Applies a pipeline to the raw teleop action, default is IdentityProcessor
             act_processed_teleop = teleop_action_processor((act, obs))

@@ -170,7 +170,7 @@ def main():
         teleop_action_processor=teleop_action_processor,
         robot_action_processor=robot_action_processor,
         robot_observation_processor=robot_joints_to_ee_pose_processor,
-        robot_info_processor=robot_info_processor,
+        teleop_info_processor=robot_info_processor,
     )
 
     robot.disconnect()
