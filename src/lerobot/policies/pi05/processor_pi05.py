@@ -24,6 +24,7 @@ import torch
 from lerobot.configs.types import PipelineFeatureType, PolicyFeature
 from lerobot.policies.pi05.configuration_pi05 import PI05Config
 from lerobot.processor import (
+    AbsoluteActionsProcessorStep,
     AddBatchDimensionProcessorStep,
     DeviceProcessorStep,
     DimensionSelectorProcessorStep,
@@ -34,6 +35,7 @@ from lerobot.processor import (
     PolicyProcessorPipeline,
     ProcessorStep,
     ProcessorStepRegistry,
+    RelativeActionsProcessorStep,
     RenameObservationsProcessorStep,
     TokenizerProcessorStep,
     UnnormalizerProcessorStep,
@@ -207,7 +209,18 @@ def make_pi05_pre_post_processors(
     Returns:
         A tuple containing the configured pre-processor and post-processor pipeli
     """
+<<<<<<< HEAD
     # Add remaining processors
+=======
+
+    relative_step = RelativeActionsProcessorStep(
+        enabled=config.use_relative_actions,
+        exclude_joints=getattr(config, "relative_exclude_joints", []),
+        action_names=getattr(config, "action_feature_names", None),
+    )
+
+    # OpenPI order: raw → relative → normalize → model → unnormalize → absolute
+>>>>>>> upstream/main
     input_steps: list[ProcessorStep] = [
         RenameObservationsProcessorStep(rename_map={}),  # To mimic the same processor as pretrained one
         DimensionSelectorProcessorStep(
@@ -218,6 +231,7 @@ def make_pi05_pre_post_processors(
         ),  # Select dimensions from input
         AbsoluteToRelativeActionProcessorStep(delta_indices=range(6)),  # Convert tensor to delta action dict
         AddBatchDimensionProcessorStep(),
+        relative_step,
         # NOTE: NormalizerProcessorStep MUST come before Pi05PrepareStateTokenizerProcessorStep
         # because the tokenizer step expects normalized state in [-1, 1] range for discretization
         NormalizerProcessorStep(
@@ -239,15 +253,7 @@ def make_pi05_pre_post_processors(
         UnnormalizerProcessorStep(
             features=config.output_features, norm_map=config.normalization_mapping, stats=dataset_stats
         ),
-        RelativeToAbsoluteActionProcessorStep(delta_indices=range(6)),  # Convert delta to robot action
-         # 新增: 将 7 维扩展回 14 维
-    #     DimensionExpanderProcessorStep(
-    #       original_dim=14,
-    #       start_dim=7,
-    #       end_dim=None,
-    #       fill_value=-1.0,
-    #       targets=["action"],
-    #   ),
+        AbsoluteActionsProcessorStep(enabled=config.use_relative_actions, relative_step=relative_step),
         DeviceProcessorStep(device="cpu"),
     ]
 
