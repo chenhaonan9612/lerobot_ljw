@@ -18,7 +18,3 @@ from .config import RobotConfig
 from .robot import Robot
 from .utils import make_robot_from_config
 
-try:
-    from . import piper_follower  # noqa: F401
-except ImportError:
-    pass

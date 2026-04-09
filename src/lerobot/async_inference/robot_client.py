@@ -60,7 +60,7 @@ from lerobot.robots import (  # noqa: F401
     piper_follower,
     so_follower,
 )
-from lerobot.teleoperators.gamepad.teleop_gamepad import GamepadTeleop
+from lerobot_teleoperator_piper_gamepad.piper_gamepad import PiperGamepadTeleop
 from lerobot.transport import (
     services_pb2,  # type: ignore
     services_pb2_grpc,  # type: ignore
@@ -769,10 +769,10 @@ class RobotClient:
 def _setup_teleop_if_configured(client: RobotClient, cfg: RobotClientConfig):
     """Set up gamepad teleop if configured."""
     if cfg.teleop is not None:
-        teleop = GamepadTeleop(cfg.teleop)
+        teleop = PiperGamepadTeleop(cfg.teleop)
         teleop.connect()
         client.set_teleop(teleop)
-        client.logger.info(f"Teleop configured: {cfg.teleop.gamepad_type} ({cfg.teleop.control_mode})")
+        client.logger.info(f"Teleop configured: piper_gamepad ({cfg.teleop.control_mode})")
         return teleop
     return None
 

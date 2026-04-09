@@ -27,7 +27,7 @@ from ..teleoperator import Teleoperator
 from ..utils import TeleopEvents
 from .configuration_gamepad import GamepadTeleopConfig
 
-from .gamepad_utils import PiperGamepadController
+from .gamepad_utils import GamepadController, GamepadControllerHID
 from .miracle_gamepad_controller import MiracleGamepadController
 
 class GripperAction(IntEnum):
@@ -55,79 +55,42 @@ class GamepadTeleop(Teleoperator):
         super().__init__(config)
         self.config = config
         self.robot_type = config.type
-        self.control_mode = config.control_mode
         self.gamepad_type = config.gamepad_type
         self.gamepad = None
 
     @property
     def action_features(self) -> dict:
         if self.gamepad_type == "miracle":
-            # MiracleGamepadController 使用 x_delta, y_delta 等键名
-            # 使用 hand_state 替代 gripper_delta
             return {
                 "x_delta": float, "y_delta": float, "z_delta": float,
                 "roll_delta": float, "pitch_delta": float, "yaw_delta": float,
                 "hand_state": int,
             }
-        if self.gamepad_type != "piper":
-            if self.config.use_gripper:
-                return {
-                    "delta_x": float,
-                    "delta_y": float,
-                    "delta_z": float,
-                    "gripper": float
-                }
-            else:
-                return {
-                    "delta_x": float, "delta_y": float, "delta_z": float,
-                }
-        if self.control_mode == "joint":
-            # 关节模式
-            if self.config.use_gripper:
-                return {
-                        "joint_1_delta": float, "joint_2_delta": float, "joint_3_delta": float,
-                        "joint_4_delta": float, "joint_5_delta": float, "joint_6_delta": float,
-                        "gripper_delta": float,
-                }
-            else:
-                return {
-                    "joint_1_delta": float, "joint_2_delta": float, "joint_3_delta": float,
-                    "joint_4_delta": float, "joint_5_delta": float, "joint_6_delta": float,
-                }
-        else:  # pose 模式
-            if self.config.use_gripper:
-                return {
-                    "x_delta": float, "y_delta": float, "z_delta": float,
-                    "roll_delta": float, "pitch_delta": float, "yaw_delta": float,
-                    "gripper_delta": float,
-                }
-            else:
-                return {
-                    "x_delta": float, "y_delta": float, "z_delta": float,
-                    "roll_delta": float, "pitch_delta": float, "yaw_delta": float,
-                }
+        if self.config.use_gripper:
+            return {
+                "delta_x": float,
+                "delta_y": float,
+                "delta_z": float,
+                "gripper": float
+            }
+        else:
+            return {
+                "delta_x": float, "delta_y": float, "delta_z": float,
+            }
 
     @property
     def feedback_features(self) -> dict:
         return {}
 
     def connect(self) -> None:
-        # 根据 control_mode 选择控制器
         if self.config.gamepad_type == "miracle":
-            # 使用 MiracleGamepadController (仅支持 pose 模式)
             self.gamepad = MiracleGamepadController()
-        elif self.config.gamepad_type == "piper":
-            # 使用 PiperGamepadController 支持关节和位姿模式
-            self.gamepad = PiperGamepadController(control_mode=self.control_mode)
         else:
-            # 使用传统的 GamepadController
             if sys.platform == "darwin":
-                # NOTE: On macOS, pygame doesn't reliably detect input from some controllers so we fall back to hidapi
-                from .gamepad_utils import GamepadControllerHID as Gamepad
+                self.gamepad = GamepadControllerHID()
             else:
-                from .gamepad_utils import GamepadController as Gamepad
-            self.gamepad = Gamepad()
-        
+                self.gamepad = GamepadController()
+
         self.gamepad.start()
 
     @check_if_not_connected
@@ -135,24 +98,11 @@ class GamepadTeleop(Teleoperator):
         # Update the controller to get fresh inputs
         self.gamepad.update()
 
-        # 检查是否使用 PiperGamepadController 或 MiracleGamepadController
         if isinstance(self.gamepad, MiracleGamepadController):
-            # MiracleGamepadController: 返回增量字典 + hand_state
             deltas = self.gamepad.get_deltas()
-            deltas["hand_state"] = self.gamepad.get_gripper_delta()#self.gamepad.get_hand_state()
-            return deltas
-        elif isinstance(self.gamepad, PiperGamepadController):
-            # PiperGamepadController: 返回增量字典
-            deltas = self.gamepad.get_deltas()
-
-            # 获取夹爪增量
-            if self.config.use_gripper:
-                gripper_delta = self.gamepad.get_gripper_delta()
-                deltas["gripper_delta"] = gripper_delta
-
+            deltas["hand_state"] = self.gamepad.get_gripper_delta()
             return deltas
         else:
-            # 传统 GamepadController: 返回 (delta_x, delta_y, delta_z)
             delta_x, delta_y, delta_z = self.gamepad.get_deltas()
 
             # Create action from gamepad input
@@ -251,11 +201,7 @@ class GamepadTeleop(Teleoperator):
         Retrieve the current info from the telelop device.
 
         Returns:
-            dict[str, Any]: A flat dictionary representing the telelop device's current info. 
+            dict[str, Any]: A flat dictionary representing the telelop device's current info.
         """
         return self.gamepad.get_info()
-    
-    def reset(self) -> None:
-        self.gamepad.go_home_triggered=False
-        self.gamepad.movement_speed_index=9
-        
+

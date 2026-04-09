@@ -56,10 +56,6 @@ def make_robot_from_config(config: RobotConfig) -> Robot:
         from .bi_so_follower import BiSOFollower
 
         return BiSOFollower(config)
-    elif config.type == "piper_follower":
-        from .piper_follower import PiperFollower
-
-        return PiperFollower(config)
     elif config.type == "reachy2":
         from .reachy2 import Reachy2Robot
 

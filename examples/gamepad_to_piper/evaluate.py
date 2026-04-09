@@ -33,11 +33,11 @@ from lerobot.processor.converters import (
     transition_to_observation,
     transition_to_robot_action,
 )
-from lerobot.robots.piper_follower.config_piper_follower import PiperRobotConfig
-from lerobot.robots.piper_follower.piper_follower import PiperFollower
+from lerobot_robot_piper.config_piper_follower import PiperFollowerConfig as PiperRobotConfig
+from lerobot_robot_piper.piper_follower import PiperFollower
 from lerobot.scripts.lerobot_record import record_loop
-from lerobot.teleoperators.gamepad.configuration_gamepad import GamepadTeleopConfig
-from lerobot.teleoperators.gamepad.teleop_gamepad import GamepadTeleop
+from lerobot_teleoperator_piper_gamepad.config_piper_gamepad import PiperGamepadTeleopConfig
+from lerobot_teleoperator_piper_gamepad.piper_gamepad import PiperGamepadTeleop
 from lerobot.model.piper_kinematics import PiperKinematics
 from lerobot.processor.piper_processor import (
     DeltaBoundsAndSafety,
@@ -85,12 +85,11 @@ def main():
         target_link_name="link6",
     )
 
-    teleop_config = GamepadTeleopConfig(
+    teleop_config = PiperGamepadTeleopConfig(
         use_gripper=True,
         control_mode=CONTROL_MODE,
-        gamepad_type="piper",
     )
-    gamepad = GamepadTeleop(teleop_config)
+    gamepad = PiperGamepadTeleop(teleop_config)
 
     if CONTROL_MODE == "joint":
         teleop_action_processor = RobotProcessorPipeline[tuple[RobotAction, RobotObservation], RobotAction](

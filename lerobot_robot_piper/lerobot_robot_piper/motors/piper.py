@@ -326,6 +326,7 @@ class PiperMotorsBus(MotorsBusBase):
             move_speed: Movement speed
         """
         joints_ctl = np.round(np.array(joints[:6]) * JOINT_RADIAN_TO_SDK).astype(int).tolist()
+        print(joints_ctl)
         self.piper.ModeCtrl(0x01, 0x01, move_speed, 0x00)
         self.piper.JointCtrl(*joints_ctl)
         
