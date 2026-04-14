@@ -42,7 +42,6 @@ from lerobot.scripts.lerobot_record import record_loop
 from lerobot.teleoperators.config import TeleoperatorConfig
 from lerobot.teleoperators.teleoperator import Teleoperator
 from lerobot.model.piper_kinematics import PiperKinematics
-from lerobot.processor.core import EnvTransition, TransitionKey
 from lerobot.processor.pipeline import ProcessorStep
 from lerobot.processor.piper_processor import (
     DeltaBoundsAndSafety,
@@ -55,6 +54,7 @@ from lerobot.processor.piper_processor import (
     PoseDeltaToReverseObservationProcessorStep,
     PoseDeltaToReverseObservationLocalProcessorStep,
 )
+from lerobot.types import EnvTransition, TransitionKey
 from lerobot.utils.control_utils import (
     init_keyboard_listener,
     sanity_check_dataset_name,

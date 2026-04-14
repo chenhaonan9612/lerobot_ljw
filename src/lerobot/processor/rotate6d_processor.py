@@ -34,7 +34,7 @@ from scipy.spatial.transform import Rotation as R
 from lerobot.configs.types import PipelineFeatureType, PolicyFeature
 from lerobot.utils.constants import OBS_STATE
 
-from .core import PolicyAction
+from lerobot.types import PolicyAction
 from .pipeline import ActionProcessorStep, ObservationProcessorStep, ProcessorStepRegistry
 
 

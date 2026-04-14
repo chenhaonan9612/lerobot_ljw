@@ -41,6 +41,46 @@ accelerate launch \
  --save_freq=4000 \
  --use_pretrained_processor=false
 
+CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
+accelerate launch \
+ $(which lerobot-train) \
+ --dataset.repo_id=tianqirobotic/Pick_Water_v3.0_10tasks \
+ --dataset.root=/home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_v3.0_10tasks \
+ --policy.type=pi05 \
+ --output_dir=./outputs/pi05_piper_v3.0_10tasks_lora_vision \
+ --job_name=pi05_piper_v3.0_10tasks_lora_vision \
+ --resume=false \
+ --policy.repo_id=lerobot/pi05_base \
+ --policy.dtype=bfloat16 \
+ --policy.train_expert_only=false \
+ --policy.freeze_vision_encoder=false \
+ --policy.pretrained_path=lerobot/pi05_base \
+ --policy.compile_model=false \
+ --policy.gradient_checkpointing=true \
+ --policy.use_relative_actions=true \
+ --policy.relative_exclude_joints='["gripper"]' \
+ --peft.method=LORA \
+ --peft.r=16 \
+ --peft.target_modules='["q_proj","v_proj","k_proj","o_proj","gate_proj","up_proj","down_proj"]' \
+ --peft.full_training_modules='["action_in_proj","action_out_proj","time_mlp_in","time_mlp_out","vision_tower"]' \
+ --wandb.enable=true \
+ --wandb.project=lerobot \
+ --wandb.disable_artifact=true \
+ --steps=30000 \
+ --policy.device=cuda \
+ --batch_size=4 \
+ --gradient_accumulation_steps=4 \
+ --save_freq=5000 \
+ --use_pretrained_processor=false  2>&1 | tee train_Pick_Water_v3.0_10tasks.log
+
+python tools/dataset/compute_norm_stats.pyPipelineFeatureType \
+ --cfg.repo-id tianqirobotic/Pick_Water_v3.0_10tasks \
+ --cfg.root /home/lijiawei/VLA_DATA/tianqirobotic/Pick_Water_v3.0_10tasks \
+ --cfg.action-horizon 50 \
+ --cfg.state-end-dim 7 \
+ --cfg.use-relative-action \
+ --cfg.output-dir /home/lijiawei/VLA_PROJECTS/lerobotpiper/norm_states/pi05/tianqirobotic/Pick_Water_v3.0_10tasks
+
 accelerate_ddp_config.yaml
 
 # deepspeed ZERO-2训练

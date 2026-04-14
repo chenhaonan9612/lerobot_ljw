@@ -28,8 +28,8 @@ from lerobot.processor import (
     AddBatchDimensionProcessorStep,
     DeviceProcessorStep,
     DimensionSelectorProcessorStep,
-    AbsoluteToRelativeActionProcessorStep,
-    RelativeToAbsoluteActionProcessorStep,  # Convert delta to robot action
+    # AbsoluteToRelativeActionProcessorStep,
+    # RelativeToAbsoluteActionProcessorStep,  # Convert delta to robot action
     NormalizerProcessorStep,
     PolicyAction,
     PolicyProcessorPipeline,
@@ -209,9 +209,6 @@ def make_pi05_pre_post_processors(
     Returns:
         A tuple containing the configured pre-processor and post-processor pipeli
     """
-<<<<<<< HEAD
-    # Add remaining processors
-=======
 
     relative_step = RelativeActionsProcessorStep(
         enabled=config.use_relative_actions,
@@ -220,16 +217,15 @@ def make_pi05_pre_post_processors(
     )
 
     # OpenPI order: raw → relative → normalize → model → unnormalize → absolute
->>>>>>> upstream/main
     input_steps: list[ProcessorStep] = [
         RenameObservationsProcessorStep(rename_map={}),  # To mimic the same processor as pretrained one
         DimensionSelectorProcessorStep(
             targets={
-                "action": {"start_dim": 7, "end_dim": None},
+                # "action": {"start_dim": 7, "end_dim": None},
                 "observation.state": {"start_dim": 0, "end_dim": 7},
             }
         ),  # Select dimensions from input
-        AbsoluteToRelativeActionProcessorStep(delta_indices=range(6)),  # Convert tensor to delta action dict
+        # AbsoluteToRelativeActionProcessorStep(delta_indices=range(6)),  # Convert tensor to delta action dict 自己写的绝对转相对
         AddBatchDimensionProcessorStep(),
         relative_step,
         # NOTE: NormalizerProcessorStep MUST come before Pi05PrepareStateTokenizerProcessorStep

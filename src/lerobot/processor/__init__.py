@@ -88,6 +88,8 @@ from .relative_action_processor import (
     RelativeActionsProcessorStep,
     to_absolute_actions,
     to_relative_actions,
+    AbsoluteToRelativeActionProcessorStep,
+    RelativeToAbsoluteActionProcessorStep
 )
 from .rename_processor import RenameObservationsProcessorStep
 from .ros2_processor import (
@@ -127,6 +129,8 @@ __all__ = [
     "make_default_robot_observation_processor",
     "AbsoluteActionsProcessorStep",
     "RelativeActionsProcessorStep",
+    "AbsoluteToRelativeActionProcessorStep",
+    "RelativeToAbsoluteActionProcessorStep",
     "MapDeltaActionToRobotActionStep",
     "MapTensorToDeltaActionDictStep",
     "NormalizerProcessorStep",

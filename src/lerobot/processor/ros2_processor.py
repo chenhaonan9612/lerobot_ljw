@@ -34,7 +34,7 @@ from lerobot.processor.pipeline import (
     ObservationProcessorStep,
     ProcessorStepRegistry,
 )
-from lerobot.processor.core import EnvTransition, TransitionKey
+from lerobot.types import EnvTransition, TransitionKey
 
 if TYPE_CHECKING:
     from lerobot.model.piper_kinematics import PiperKinematics
@@ -464,7 +464,6 @@ class PoseDeltaToReverseObservationLocalProcessorStep(ProcessorStep):
             return Rotation.from_euler("xyz", target_rpy, degrees=False)
 
     def __call__(self, transition: EnvTransition) -> EnvTransition:
-        from lerobot.processor.core import EnvTransition as ET
         self._current_transition = transition.copy()
         new_transition = self._current_transition
         info = dict(new_transition.get(TransitionKey.INFO) or {})

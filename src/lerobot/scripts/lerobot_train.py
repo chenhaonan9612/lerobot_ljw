@@ -257,6 +257,18 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
         # Convert CLI peft config to dict for overrides
         peft_cli_overrides = dataclasses.asdict(cfg.peft)
         policy = policy.wrap_with_peft(peft_cli_overrides=peft_cli_overrides)
+        if is_main_process:
+            peft_num_learnable_params = sum(p.numel() for p in policy.parameters() if p.requires_grad)
+            peft_num_total_params = sum(p.numel() for p in policy.parameters())
+            peft_trainable_ratio = (
+                100.0 * peft_num_learnable_params / peft_num_total_params if peft_num_total_params > 0 else 0.0
+            )
+            logging.info(
+                "PEFT-wrapped parameters: "
+                f"trainable={peft_num_learnable_params} ({format_big_number(peft_num_learnable_params)}), "
+                f"total={peft_num_total_params} ({format_big_number(peft_num_total_params)}), "
+                f"ratio={peft_trainable_ratio:.4f}%"
+            )
 
     # Wait for all processes to finish policy creation before continuing
     accelerator.wait_for_everyone()

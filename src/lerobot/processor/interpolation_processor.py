@@ -35,7 +35,7 @@ from scipy.interpolate import interp1d
 
 from lerobot.configs.types import FeatureType, PipelineFeatureType, PolicyFeature
 
-from .core import EnvTransition, TransitionKey
+from lerobot.types import EnvTransition, TransitionKey
 from .pipeline import ProcessorStep, ProcessorStepRegistry
 
 

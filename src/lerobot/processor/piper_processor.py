@@ -29,7 +29,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation as R
 
 from lerobot.configs.types import FeatureType, PipelineFeatureType, PolicyFeature
-from lerobot.processor.core import RobotAction, RobotObservation
+from lerobot.types import EnvTransition, RobotAction, RobotObservation, TransitionKey
 from lerobot.processor.pipeline import (
     ObservationProcessorStep,
     ProcessorStep,
@@ -37,7 +37,6 @@ from lerobot.processor.pipeline import (
     RobotActionProcessorStep,
     InfoProcessorStep
 )
-from lerobot.processor.core import EnvTransition, TransitionKey
 from lerobot_robot_piper.motors import MOTOR_NAMES
 from lerobot_robot_piper.motors.tables import PIPER_ZERO_POSE
 from lerobot.motors.miracle.tables import MIRACLE_ZERO_POSE
@@ -521,8 +520,6 @@ class PoseDeltaToJoints(RobotActionProcessorStep):
         Returns:
             更新后的 transition
         """
-        from lerobot.processor.core import EnvTransition
-        
         # 从 transition 中获取 action 和 observation
         self._current_transition = transition.copy()
         new_transition = self._current_transition

@@ -4,7 +4,7 @@ from typing import Any
 
 import numpy as np
 
-from lerobot.processor.core import RobotAction
+from lerobot.types import RobotAction
 from lerobot.utils.decorators import check_if_not_connected
 
 from lerobot.teleoperators.teleoperator import Teleoperator

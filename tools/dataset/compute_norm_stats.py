@@ -69,7 +69,7 @@ from lerobot.processor import (
     ProcessorStep,
 )
 from lerobot.processor.converters import batch_to_transition, transition_to_batch
-from lerobot.processor.core import EnvTransition, TransitionKey
+from lerobot.types import EnvTransition, TransitionKey
 from lerobot.utils.normalize import RunningStats, NormStats
 
 

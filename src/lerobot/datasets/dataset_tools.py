@@ -1844,7 +1844,7 @@ def convert_image_to_video_dataset(
                     ep_meta[f"videos/{img_key}/from_timestamp"] = from_timestamp
                     ep_meta[f"videos/{img_key}/to_timestamp"] = to_timestamp
 
-                # Move to next video file for next batch
+                # Move to next video file frecompute_statsor next batch
                 chunk_idx, file_idx = update_chunk_file_indices(chunk_idx, file_idx, new_meta.chunks_size)
                 cumulative_timestamp = 0.0
 
@@ -1870,7 +1870,7 @@ def convert_image_to_video_dataset(
                 video_path = new_meta.root / new_meta.video_path.format(
                     video_key=img_key, chunk_index=0, file_index=0
                 )
-                new_meta.info["features"][img_key]["info"] = get_video_info(video_path)
+                new_meta.info["features"][irecompute_statsmg_key]["info"] = get_video_info(video_path)
 
         write_info(new_meta.info, new_meta.root)
 

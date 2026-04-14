@@ -45,7 +45,7 @@ from lerobot.transport import (
     services_pb2_grpc,  # type: ignore
 )
 from lerobot.transport.utils import receive_bytes_in_chunks
-from lerobot.types import PolicyAction
+from lerobot.types import PolicyAction, TransitionKey
 
 from .configs import PolicyServerConfig
 from .constants import SUPPORTED_POLICIES
@@ -60,7 +60,6 @@ from .helpers import (
     raw_observation_to_observation,
 )
 from lerobot.processor.converters import create_transition
-from lerobot.processor.core import TransitionKey
 
 
 class PolicyServer(services_pb2_grpc.AsyncInferenceServicer):
