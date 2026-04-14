@@ -999,6 +999,12 @@ class PI05Policy(PreTrainedPolicy):
                 original_state_dict = load_file(resolved_file)
                 print("✓ Loaded state dict from model.safetensors")
             except Exception as e:
+                # Check if this is a PEFT adapter checkpoint
+                adapter_config_path = Path(pretrained_name_or_path) / "adapter_config.json"
+                if adapter_config_path.exists():
+                    print(f"Found PEFT adapter checkpoint at {pretrained_name_or_path}")
+                    model = cls._load_peft_adapter(model, pretrained_name_or_path, config, strict, **kwargs)
+                    return model
                 print(f"Could not load state dict from remote files: {e}")
                 print("Returning model without loading pretrained weights")
                 model.model.to(config.device)
@@ -1054,6 +1060,64 @@ class PI05Policy(PreTrainedPolicy):
         # Move to target device after weight loading is done.
         model.model.to(config.device)
 
+        return model
+
+    @classmethod
+    def _load_peft_adapter(cls, model, adapter_path, config, strict=True, **kwargs):
+        """Load a PEFT/LoRA adapter checkpoint: load base weights, apply adapter, merge, and unload."""
+        import json
+
+        with open(Path(adapter_path) / "adapter_config.json") as f:
+            adapter_cfg = json.load(f)
+
+        base_model_id = adapter_cfg.get("base_model_name_or_path")
+        if not base_model_id:
+            raise ValueError("adapter_config.json missing 'base_model_name_or_path'")
+
+        # Step 1: Load base model weights into the model
+        print(f"Loading base model weights from: {base_model_id}")
+        try:
+            from transformers.utils import cached_file
+
+            resolved_file = cached_file(
+                base_model_id,
+                "model.safetensors",
+                cache_dir=kwargs.get("cache_dir"),
+                force_download=kwargs.get("force_download", False),
+                resume_download=kwargs.get("resume_download"),
+                proxies=kwargs.get("proxies"),
+                token=kwargs.get("token"),
+                revision=kwargs.get("revision"),
+                local_files_only=kwargs.get("local_files_only", False),
+            )
+            from safetensors.torch import load_file
+
+            base_state_dict = load_file(resolved_file)
+            print("✓ Loaded base state dict from model.safetensors")
+        except Exception as e:
+            raise RuntimeError(f"Failed to load base model '{base_model_id}': {e}") from e
+
+        fixed_state_dict = model._fix_pytorch_state_dict_keys(base_state_dict, model.config)
+        remapped_state_dict = {}
+        for key, value in fixed_state_dict.items():
+            if not key.startswith("model."):
+                remapped_state_dict[f"model.{key}"] = value
+            else:
+                remapped_state_dict[key] = value
+
+        missing, unexpected = model.load_state_dict(remapped_state_dict, strict=False)
+        print(f"Base model loaded (missing: {len(missing)}, unexpected: {len(unexpected)})")
+
+        # Step 2: Apply PEFT adapter and merge
+        print(f"Applying PEFT adapter from: {adapter_path}")
+        from peft import PeftModel
+
+        model = PeftModel.from_pretrained(model, adapter_path)
+        print("✓ PEFT adapter applied, merging weights...")
+        model = model.merge_and_unload()
+        print("✓ Adapter merged and unloaded")
+
+        model.model.to(config.device)
         return model
 
     def _fix_pytorch_state_dict_keys(
