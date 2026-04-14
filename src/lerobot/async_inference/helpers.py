@@ -98,6 +98,17 @@ def resize_robot_observation_image(image: torch.tensor, resize_dims: tuple[int, 
 
     return resized.squeeze(0)
 
+# def resize_robot_observation_image(image: torch.tensor, resize_dims: tuple[int, int, int]) -> torch.tensor:
+#     assert image.ndim == 3, f"Image must be (C, H, W)! Received {image.shape}"
+#     # (H, W, C) -> (C, H, W) for resizing from robot observation resolution to policy image resolution
+#     image = image.permute(2, 0, 1)
+#     dims = (resize_dims[1], resize_dims[2])
+#     # Add batch dimension for interpolate: (C, H, W) -> (1, C, H, W)
+#     image_batched = image.unsqueeze(0)
+#     # Interpolate and remove batch dimension: (1, C, H, W) -> (C, H, W)
+#     resized = torch.nn.functional.interpolate(image_batched, size=dims, mode="bilinear", align_corners=False)
+
+#     return resized.squeeze(0)
 
 # TODO(Steven): Consider implementing a pipeline step for this
 def raw_observation_to_observation(
