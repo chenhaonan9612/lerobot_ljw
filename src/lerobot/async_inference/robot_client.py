@@ -411,7 +411,7 @@ class RobotClient:
         # Handle gripper: read current state, add delta, clamp to [0, 1]
         gripper_delta = teleop_action.get("gripper_delta", 0)
         gripper_msg = bus.piper.GetArmGripperMsgs().gripper_state
-        from lerobot.motors.piper.tables import GRIPPER_SDK_TO_M
+        from lerobot_robot_piper.motors import GRIPPER_SDK_TO_M
         current_gripper = gripper_msg.grippers_angle * GRIPPER_SDK_TO_M / bus.gripper_max_width
         new_gripper = max(0.0, min(1.0, current_gripper + gripper_delta))
 
