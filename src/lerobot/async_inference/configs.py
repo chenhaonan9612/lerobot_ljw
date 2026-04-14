@@ -16,11 +16,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 import torch
 
 from lerobot.robots.config import RobotConfig
-from lerobot_teleoperator_piper_gamepad.config_piper_gamepad import PiperGamepadTeleopConfig  # noqa: F401  # needed at runtime for draccus
+
+from lerobot.teleoperators.config import TeleoperatorConfig
 
 from .constants import (
     DEFAULT_FPS,
@@ -160,7 +162,7 @@ class RobotClientConfig:
     )
 
     # Teleop configuration (optional, None = no teleop support)
-    teleop: "PiperGamepadTeleopConfig | None" = field(
+    teleop: "TeleoperatorConfig | None" = field(
         default=None,
         metadata={"help": "Gamepad teleop config. If set, enables keyboard teleop mode switching."},
     )

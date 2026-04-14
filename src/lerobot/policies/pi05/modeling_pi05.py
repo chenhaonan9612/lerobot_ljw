@@ -388,6 +388,7 @@ class PaliGemmaWithExpertModel(
         )
 
         self.paligemma = PaliGemmaForConditionalGenerationWithPiGemma(config=vlm_config_hf)
+        self.paligemma.lm_head = None  # PI05 uses flow matching, not token prediction; saves ~527M params
         self.gemma_expert = PiGemmaForCausalLM(config=action_expert_config_hf)
         self.gemma_expert.model.embed_tokens = None
 
@@ -1112,6 +1113,7 @@ class PI05Policy(PreTrainedPolicy):
                 fixed_state_dict[
                     "model.paligemma_with_expert.paligemma.model.language_model.embed_tokens.weight"
                 ] = value.clone()
+                continue  # lm_head removed from model, skip original key
 
             fixed_state_dict[new_key] = value
 

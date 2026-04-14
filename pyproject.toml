@@ -67,6 +67,7 @@ dependencies = [
 
     # Core dependencies
     "numpy>=2.0.0,<2.3.0", # NOTE: Explicitly listing numpy helps the resolver converge faster. Upper bound imposed by opencv-python-headless.
+    "numpydantic",
     "setuptools>=71.0.0,<81.0.0",
     "cmake>=3.29.0.1,<4.2.0",
     "packaging>=24.2,<26.0",
