@@ -58,6 +58,8 @@ class TrainPipelineConfig(HubMixin):
     batch_size: int = 8
     # Gradient accumulation: effective_batch = batch_size * num_processes * gradient_accumulation_steps
     gradient_accumulation_steps: int = 1
+    prefetch_factor: int = 4
+    persistent_workers: bool = True
     steps: int = 100_000
     eval_freq: int = 20_000
     log_freq: int = 200
